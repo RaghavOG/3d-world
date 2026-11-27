@@ -61,17 +61,19 @@ export class TicTacToe3D extends BaseGameEngine {
 
   private initMaterials() {
     this.gridMaterial = new THREE.MeshStandardMaterial({
-      color: 0x121726,
-      roughness: 0.2,
-      metalness: 0.8,
+      color: 0x1e293b,
+      roughness: 0.4,
+      metalness: 0.4,
     });
 
     this.cellHoverMaterial = new THREE.MeshStandardMaterial({
       color: 0x00f0ff,
-      roughness: 0.3,
+      emissive: 0x00f0ff,
+      emissiveIntensity: 0.6,
+      roughness: 0.2,
       metalness: 0.5,
       transparent: true,
-      opacity: 0.4,
+      opacity: 0.65,
     });
 
     // Metallic Electric Cyan for X
@@ -79,23 +81,23 @@ export class TicTacToe3D extends BaseGameEngine {
       color: 0x00f0ff,
       roughness: 0.2,
       metalness: 0.9,
-      emissive: 0x003344,
-      emissiveIntensity: 0.6,
+      emissive: 0x00f0ff,
+      emissiveIntensity: 0.45,
     });
 
     // Polished Warm Gold for O
     this.oMaterial = new THREE.MeshStandardMaterial({
-      color: 0xffb703,
+      color: 0xfbbf24,
       roughness: 0.2,
       metalness: 0.9,
-      emissive: 0x442c00,
-      emissiveIntensity: 0.6,
+      emissive: 0xf59e0b,
+      emissiveIntensity: 0.45,
     });
 
     this.ghostMaterial = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.35,
+      opacity: 0.45,
       wireframe: true,
     });
   }
@@ -104,17 +106,17 @@ export class TicTacToe3D extends BaseGameEngine {
     // Pedestal base
     const baseGeo = new THREE.CylinderGeometry(5.8, 6.4, 0.6, 32);
     const baseMat = new THREE.MeshStandardMaterial({
-      color: 0x0a0c14,
-      roughness: 0.4,
-      metalness: 0.7,
+      color: 0x1e293b,
+      roughness: 0.5,
+      metalness: 0.4,
     });
     const baseMesh = new THREE.Mesh(baseGeo, baseMat);
     baseMesh.position.y = -0.6;
     baseMesh.receiveShadow = true;
     this.scene.add(baseMesh);
 
-    // Subtle glowing rim under pedestal
-    const ringGeo = new THREE.RingGeometry(6.3, 6.5, 32);
+    // Glowing rim under pedestal
+    const ringGeo = new THREE.RingGeometry(6.1, 6.4, 32);
     const ringMat = new THREE.MeshBasicMaterial({
       color: 0x00f0ff,
       side: THREE.DoubleSide,
@@ -131,15 +133,17 @@ export class TicTacToe3D extends BaseGameEngine {
     slabMesh.receiveShadow = true;
     this.scene.add(slabMesh);
 
-    // Procedural grid divider lines (4 intersecting bars)
+    // Glowing neon grid divider lines (4 intersecting bars)
     const lineMat = new THREE.MeshStandardMaterial({
-      color: 0x24324f,
-      roughness: 0.3,
-      metalness: 0.7,
+      color: 0x00f0ff,
+      emissive: 0x00b4d8,
+      emissiveIntensity: 0.85,
+      roughness: 0.2,
+      metalness: 0.8,
     });
 
-    const barGeo1 = new THREE.BoxGeometry(0.08, 0.12, 6.0);
-    const barGeo2 = new THREE.BoxGeometry(6.0, 0.12, 0.08);
+    const barGeo1 = new THREE.BoxGeometry(0.14, 0.16, 6.1);
+    const barGeo2 = new THREE.BoxGeometry(6.1, 0.16, 0.14);
 
     const b1 = new THREE.Mesh(barGeo1, lineMat);
     b1.position.set(-1.0, 0.08, 0);
@@ -150,7 +154,24 @@ export class TicTacToe3D extends BaseGameEngine {
     const b4 = new THREE.Mesh(barGeo2, lineMat);
     b4.position.set(0, 0.08, 1.0);
 
-    this.scene.add(b1, b2, b3, b4);
+    // Outer glowing border frame
+    const frameMat = new THREE.MeshStandardMaterial({
+      color: 0x38bdf8,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.6,
+      roughness: 0.3,
+      metalness: 0.6,
+    });
+    const f1 = new THREE.Mesh(new THREE.BoxGeometry(6.3, 0.14, 0.12), frameMat);
+    f1.position.set(0, 0.08, -3.05);
+    const f2 = new THREE.Mesh(new THREE.BoxGeometry(6.3, 0.14, 0.12), frameMat);
+    f2.position.set(0, 0.08, 3.05);
+    const f3 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 6.3), frameMat);
+    f3.position.set(-3.05, 0.08, 0);
+    const f4 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.14, 6.3), frameMat);
+    f4.position.set(3.05, 0.08, 0);
+
+    this.scene.add(b1, b2, b3, b4, f1, f2, f3, f4);
   }
 
   private createBoardCells() {
@@ -161,11 +182,13 @@ export class TicTacToe3D extends BaseGameEngine {
       for (let col = 0; col < 3; col++) {
         const index = row * 3 + col;
         const cellMat = new THREE.MeshStandardMaterial({
-          color: 0x0d121f,
-          roughness: 0.3,
-          metalness: 0.6,
+          color: 0x0f172a,
+          emissive: 0x1e293b,
+          emissiveIntensity: 0.35,
+          roughness: 0.4,
+          metalness: 0.4,
           transparent: true,
-          opacity: 0.9,
+          opacity: 0.85,
         });
         const cell = new THREE.Mesh(cellGeo, cellMat);
         cell.position.set((col - 1) * 2.0, 0.06, (row - 1) * 2.0);

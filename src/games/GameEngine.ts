@@ -85,13 +85,16 @@ export abstract class BaseGameEngine {
   }
 
   protected setupLighting() {
-    const ambientLight = new THREE.AmbientLight(0xffffff, 0.5);
+    // Generous ambient light so tabletop/arena games are bright and clearly readable
+    const ambientLight = new THREE.AmbientLight(0xffffff, 0.95);
     this.scene.add(ambientLight);
 
-    const hemiLight = new THREE.HemisphereLight(0x7dd3fc, 0x334155, 0.9);
+    // Sky/ground hemisphere light for rich depth and contrast
+    const hemiLight = new THREE.HemisphereLight(0x93c5fd, 0x475569, 1.25);
     this.scene.add(hemiLight);
 
-    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.5);
+    // Primary key directional light
+    const dirLight = new THREE.DirectionalLight(0xfffbeb, 1.8);
     dirLight.position.set(8, 16, 10);
     dirLight.castShadow = true;
     dirLight.shadow.mapSize.width = 1024;
@@ -105,6 +108,11 @@ export abstract class BaseGameEngine {
     dirLight.shadow.camera.top = d;
     dirLight.shadow.camera.bottom = -d;
     this.scene.add(dirLight);
+
+    // Soft cyan fill light from opposite angle to prevent dark shadowed sides
+    const fillLight = new THREE.DirectionalLight(0x38bdf8, 0.85);
+    fillLight.position.set(-10, 12, -10);
+    this.scene.add(fillLight);
   }
 
   private onResetEventBound = () => this.reset();

@@ -420,26 +420,26 @@ export class LoungeWorld {
     const isSunrise = this.timeOfDay >= 5.2 && this.timeOfDay <= 6.8;
 
     if (isNight) {
-      this.scene.background = new THREE.Color(0x0a1122);
+      this.scene.background = new THREE.Color(0x0f172a);
       if (this.scene.fog) {
-        this.scene.fog.color.set(0x0a1122);
+        this.scene.fog.color.set(0x0f172a);
         const f = this.scene.fog as THREE.Fog;
-        f.near = 100;
-        f.far = 220;
+        f.near = 140;
+        f.far = 320;
       }
-      this.ambientLight.color.set(0x1e293b);
-      this.ambientLight.intensity = 0.55;
+      this.ambientLight.color.set(0x94a3b8);
+      this.ambientLight.intensity = 1.15;
       if (this.hemisphereLight) {
-        this.hemisphereLight.color.set(0x384c70);
-        this.hemisphereLight.groundColor.set(0x182030);
-        this.hemisphereLight.intensity = 0.85;
+        this.hemisphereLight.color.set(0x60a5fa);
+        this.hemisphereLight.groundColor.set(0x334155);
+        this.hemisphereLight.intensity = 1.45;
       }
-      this.sunLight.color.set(0x93c5fd);
-      this.sunLight.intensity = 0.65;
+      this.sunLight.color.set(0xc7d2fe);
+      this.sunLight.intensity = 1.5;
       this.starField.visible = true;
 
-      this.playerCar.leftHeadlightSpot.intensity = 8;
-      this.playerCar.rightHeadlightSpot.intensity = 8;
+      this.playerCar.leftHeadlightSpot.intensity = 12;
+      this.playerCar.rightHeadlightSpot.intensity = 12;
     } else if (isSunset || isSunrise) {
       this.scene.background = new THREE.Color(0xf97316);
       if (this.scene.fog) {
@@ -495,6 +495,10 @@ export class LoungeWorld {
       headphoneColor: 0xf43f5e,
     });
     this.avatar.group.position.copy(this.playerPosition);
+    // Soft personal illumination light around avatar so walking on foot at night is never dark
+    const avatarAura = new THREE.PointLight(0x38bdf8, 1.2, 14, 1.2);
+    avatarAura.position.set(0, 1.5, 0);
+    this.avatar.group.add(avatarAura);
     this.scene.add(this.avatar.group);
 
     this.playerCar = new VoxelVehicle(0x00f0ff);
