@@ -141,10 +141,17 @@ export class AssetLoader {
     if (!original) return null;
 
     const clone = original.clone(true);
+    const isShadowCaster =
+      key.startsWith('building') ||
+      key.startsWith('sedan') ||
+      key.startsWith('suv') ||
+      key.startsWith('police') ||
+      key.startsWith('race');
+
     clone.traverse((child) => {
       if ((child as THREE.Mesh).isMesh) {
         const mesh = child as THREE.Mesh;
-        mesh.castShadow = true;
+        mesh.castShadow = isShadowCaster;
         mesh.receiveShadow = true;
       }
     });

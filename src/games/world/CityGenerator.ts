@@ -90,6 +90,17 @@ export class CityGenerator {
         group.add(box);
       }
 
+      // Rooftop architectural beacon / neon skyline trim (MeshBasicMaterial: zero shader lighting cost)
+      const neonColors = [0x00f0ff, 0xf59e0b, 0xf43f5e, 0x10b981];
+      const neonColor = neonColors[Math.abs(slotSeed) % neonColors.length];
+      const rooftopTrim = new THREE.Mesh(
+        new THREE.BoxGeometry(13.6, 0.35, 13.6),
+        new THREE.MeshBasicMaterial({ color: neonColor })
+      );
+      rooftopTrim.position.set(slot.x, bldgHeight * 0.98, slot.z);
+      rooftopTrim.rotation.y = slot.rotY;
+      group.add(rooftopTrim);
+
       // Register static box collider in Rapier physics world (absolute coordinates)
       this.collisionSystem.registerChunkBuilding(
         chunkKey,

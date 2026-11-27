@@ -78,6 +78,23 @@ export class PhysicsWorld {
     return body;
   }
 
+  public createKinematicBox(
+    x: number,
+    y: number,
+    z: number,
+    width: number,
+    height: number,
+    depth: number
+  ): RAPIER.RigidBody {
+    const bodyDesc = this.RAPIER.RigidBodyDesc.kinematicPositionBased().setTranslation(x, y, z);
+    const body = this.world.createRigidBody(bodyDesc);
+    const colliderDesc = this.RAPIER.ColliderDesc.cuboid(width / 2, height / 2, depth / 2)
+      .setFriction(0.5)
+      .setRestitution(0.2);
+    this.world.createCollider(colliderDesc, body);
+    return body;
+  }
+
   public removeRigidBody(body: RAPIER.RigidBody | null | undefined) {
     if (body && this.world && this.isReady) {
       this.world.removeRigidBody(body);

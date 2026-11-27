@@ -5,6 +5,7 @@ import { VoxelAvatar } from './VoxelAvatar';
 import { VoxelVehicle } from './VoxelVehicle';
 import { AssetLoader, ASSET_KEYS } from './AssetLoader';
 import { ChunkManager } from './ChunkManager';
+import { TrafficManager } from './traffic/TrafficManager';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CollisionSystem } from './physics/CollisionSystem';
 import { VehiclePhysics } from './physics/VehiclePhysics';
@@ -37,10 +38,14 @@ export class LoungeWorld {
   public autoCycle = true;
   private sunLight!: THREE.DirectionalLight;
   private ambientLight!: THREE.AmbientLight;
+  private hemisphereLight!: THREE.HemisphereLight;
   private sunMesh!: THREE.Mesh;
   private moonMesh!: THREE.Mesh;
   private starField!: THREE.Points;
   private clouds: THREE.Group[] = [];
+
+  // Autonomous AI Traffic
+  public trafficManager!: TrafficManager;
 
   // Player & Avatar
   public avatar!: VoxelAvatar;
@@ -191,6 +196,8 @@ export class LoungeWorld {
     this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
+    this.renderer.toneMappingExposure = 1.05;
 
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
@@ -200,6 +207,7 @@ export class LoungeWorld {
 
     this.setupCelestialLighting();
     this.chunkManager = new ChunkManager(this.scene);
+    this.trafficManager = new TrafficManager(this.scene, this.chunkManager);
 
     // Initialize Rapier 3D physics engine and static collision systems asynchronously
     PhysicsWorld.getInstance().init().then(() => {
@@ -241,8 +249,11 @@ export class LoungeWorld {
   }
 
   private setupCelestialLighting() {
-    this.ambientLight = new THREE.AmbientLight(0x334155, 1.2);
+    this.ambientLight = new THREE.AmbientLight(0xffffff, 0.45);
     this.scene.add(this.ambientLight);
+
+    this.hemisphereLight = new THREE.HemisphereLight(0x7dd3fc, 0x334155, 1.1);
+    this.scene.add(this.hemisphereLight);
 
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.6);
     this.sunLight.castShadow = true;
@@ -365,33 +376,43 @@ export class LoungeWorld {
     const isSunrise = this.timeOfDay >= 5.0 && this.timeOfDay <= 7.0;
 
     if (isNight) {
-      this.scene.background = new THREE.Color(0x060913);
+      this.scene.background = new THREE.Color(0x0a1122);
       if (this.scene.fog) {
-        this.scene.fog.color.set(0x060913);
+        this.scene.fog.color.set(0x0a1122);
         const f = this.scene.fog as THREE.Fog;
         f.near = 100;
-        f.far = 210;
+        f.far = 220;
       }
       this.ambientLight.color.set(0x1e293b);
-      this.ambientLight.intensity = 0.65;
+      this.ambientLight.intensity = 0.55;
+      if (this.hemisphereLight) {
+        this.hemisphereLight.color.set(0x384c70);
+        this.hemisphereLight.groundColor.set(0x182030);
+        this.hemisphereLight.intensity = 0.85;
+      }
       this.sunLight.color.set(0x93c5fd);
-      this.sunLight.intensity = 0.45;
+      this.sunLight.intensity = 0.65;
       this.starField.visible = true;
 
-      this.playerCar.leftHeadlightSpot.intensity = 5;
-      this.playerCar.rightHeadlightSpot.intensity = 5;
+      this.playerCar.leftHeadlightSpot.intensity = 8;
+      this.playerCar.rightHeadlightSpot.intensity = 8;
     } else if (isSunset || isSunrise) {
       this.scene.background = new THREE.Color(0xf97316);
       if (this.scene.fog) {
         this.scene.fog.color.set(0xc2410c);
         const f = this.scene.fog as THREE.Fog;
         f.near = 110;
-        f.far = 220;
+        f.far = 230;
       }
       this.ambientLight.color.set(0xfb923c);
-      this.ambientLight.intensity = 1.1;
+      this.ambientLight.intensity = 0.6;
+      if (this.hemisphereLight) {
+        this.hemisphereLight.color.set(0xfb923c);
+        this.hemisphereLight.groundColor.set(0x451a03);
+        this.hemisphereLight.intensity = 1.1;
+      }
       this.sunLight.color.set(0xfed7aa);
-      this.sunLight.intensity = 1.3;
+      this.sunLight.intensity = 1.6;
       this.starField.visible = false;
     } else {
       this.scene.background = new THREE.Color(0x38bdf8);
@@ -402,9 +423,14 @@ export class LoungeWorld {
         f.far = 240;
       }
       this.ambientLight.color.set(0xffffff);
-      this.ambientLight.intensity = 1.4;
+      this.ambientLight.intensity = 0.5;
+      if (this.hemisphereLight) {
+        this.hemisphereLight.color.set(0x7dd3fc);
+        this.hemisphereLight.groundColor.set(0x334155);
+        this.hemisphereLight.intensity = 1.1;
+      }
       this.sunLight.color.set(0xfffbeb);
-      this.sunLight.intensity = 1.8;
+      this.sunLight.intensity = 1.9;
       this.starField.visible = false;
 
       this.playerCar.leftHeadlightSpot.intensity = 0.5;
@@ -721,6 +747,12 @@ export class LoungeWorld {
       this.updateWalking(delta);
     }
 
+    // 3. Step autonomous AI traffic simulation across road network
+    const activePos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
+    if (this.trafficManager) {
+      this.trafficManager.update(delta, activePos, this.isDriving);
+    }
+
     this.checkProximity();
 
     if (this.carProximityRing) {
@@ -901,6 +933,7 @@ export class LoungeWorld {
       window.removeEventListener('pointerup', this.onPointerUp);
     }
 
+    this.trafficManager?.dispose();
     this.vehiclePhysics?.destroy();
     this.playerPhysics?.destroy();
     CollisionSystem.getInstance().clearAll();
