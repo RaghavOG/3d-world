@@ -5,7 +5,7 @@ import { LoungeWorld, StationData } from '@/games/world/LoungeWorld';
 import { VirtualJoystick } from './VirtualJoystick';
 import { CityMinimap } from './CityMinimap';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints, Sparkles } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 interface WorldCanvasProps {
@@ -19,6 +19,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const [nearbyStation, setNearbyStation] = useState<StationData | null>(null);
   const [isDriving, setIsDriving] = useState(false);
   const [isNearCar, setIsNearCar] = useState(false);
+  const [isCarMuted, setIsCarMuted] = useState(soundEngine.isCarMuted);
   const [isMobile, setIsMobile] = useState(false);
 
   // Minimap & World state
@@ -67,6 +68,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
           soundEngine.playPlace('X');
           onLaunchGame(world.currentNearbyStation.id);
         }
+      }
+      if (e.code === 'KeyM') {
+        setIsCarMuted(soundEngine.isCarMuted);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -188,18 +192,34 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         </div>
       )}
 
-      {/* Quick Drive Car Toggle Button */}
-      <div className="absolute top-20 left-4 z-40 pointer-events-auto">
+      {/* Quick Controls: Drive Car & Engine Mute Toggle Buttons */}
+      <div className="absolute top-20 left-4 z-40 flex items-center gap-2.5 pointer-events-auto">
         <button
           onClick={handleToggleCar}
           className={`flex items-center gap-2 px-4 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
             isDriving
-              ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
+              ? 'bg-amber-500/20 text-amber-400 border-amber-500/40 hover:bg-amber-500/30'
               : 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40 hover:bg-cyan-500/30'
           }`}
         >
           <Car className="w-4 h-4" />
           <span>{isDriving ? 'Exit Car [F]' : 'Drive Car [F]'}</span>
+        </button>
+
+        <button
+          onClick={() => {
+            const muted = soundEngine.toggleCarMute();
+            setIsCarMuted(muted);
+          }}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
+            isCarMuted
+              ? 'bg-rose-500/20 text-rose-400 border-rose-500/40 hover:bg-rose-500/30'
+              : 'bg-slate-800/80 text-slate-300 border-white/10 hover:text-white hover:bg-slate-800'
+          }`}
+          title="Toggle Car Audio Noise (M key)"
+        >
+          {isCarMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+          <span>{isCarMuted ? 'Engine: Muted [M]' : 'Engine Sound [M]'}</span>
         </button>
       </div>
 
@@ -218,7 +238,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             {isDriving ? (
               <>
                 <Car className="w-3.5 h-3.5 text-amber-400" />
-                <span><b>W:</b> Gas • <b>S:</b> Brake/Reverse • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>F:</b> Exit Car</span>
+                <span><b>W:</b> Gas • <b>S:</b> Brake/Reverse • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>M:</b> Mute Engine • <b>F:</b> Exit Car</span>
               </>
             ) : (
               <>

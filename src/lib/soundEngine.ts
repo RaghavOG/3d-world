@@ -7,9 +7,32 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   public enabled: boolean = true;
 
-  // Car Engine Oscillator
+  // Car Engine Oscillator & Filter
   private engineOsc: OscillatorNode | null = null;
+  private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
+  public isCarMuted: boolean = false;
+
+  public toggleCarMute(): boolean {
+    this.isCarMuted = !this.isCarMuted;
+    if (this.isCarMuted) {
+      if (this.engineGain && this.ctx) {
+        this.engineGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      }
+    } else {
+      if (this.engineGain && this.ctx) {
+        this.engineGain.gain.setValueAtTime(0.07, this.ctx.currentTime);
+      }
+    }
+    return this.isCarMuted;
+  }
+
+  public setCarMuted(muted: boolean) {
+    this.isCarMuted = muted;
+    if (this.engineGain && this.ctx) {
+      this.engineGain.gain.setValueAtTime(muted ? 0 : 0.07, this.ctx.currentTime);
+    }
+  }
 
   private initContext() {
     if (!this.ctx && typeof window !== 'undefined') {
@@ -291,29 +314,44 @@ class SoundEngine {
   // --- VEHICLE & ENGINE SFX ---
 
   public startCarEngine() {
-    if (!this.enabled) return;
+    if (!this.enabled || this.isCarMuted) return;
     this.initContext();
     if (!this.ctx || this.engineOsc) return;
 
     const now = this.ctx.currentTime;
     this.engineOsc = this.ctx.createOscillator();
+    this.engineFilter = this.ctx.createBiquadFilter();
     this.engineGain = this.ctx.createGain();
 
-    this.engineOsc.type = 'sawtooth';
-    this.engineOsc.frequency.setValueAtTime(45, now);
+    // Warm deep rumble using triangle wave + lowpass filter instead of harsh buzzy sawtooth
+    this.engineOsc.type = 'triangle';
+    this.engineOsc.frequency.setValueAtTime(36, now);
 
-    this.engineGain.gain.setValueAtTime(0.12, now);
+    this.engineFilter.type = 'lowpass';
+    this.engineFilter.frequency.setValueAtTime(160, now);
 
-    this.engineOsc.connect(this.engineGain);
+    this.engineGain.gain.setValueAtTime(this.isCarMuted ? 0 : 0.065, now);
+
+    this.engineOsc.connect(this.engineFilter);
+    this.engineFilter.connect(this.engineGain);
     this.engineGain.connect(this.ctx.destination);
 
     this.engineOsc.start(now);
   }
 
   public updateCarEngine(speedRatio: number) {
-    if (!this.engineOsc || !this.ctx) return;
-    const targetFreq = 45 + speedRatio * 160;
-    this.engineOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.05);
+    if (this.isCarMuted) {
+      if (this.engineGain && this.ctx) {
+        this.engineGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      }
+      return;
+    }
+    if (!this.engineOsc || !this.engineFilter || !this.ctx) return;
+    const targetFreq = 36 + speedRatio * 85;
+    const targetFilterFreq = 160 + speedRatio * 280;
+    this.engineOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.08);
+    this.engineFilter.frequency.setTargetAtTime(targetFilterFreq, this.ctx.currentTime, 0.08);
+    this.engineGain?.gain.setTargetAtTime(0.035 + speedRatio * 0.035, this.ctx.currentTime, 0.08);
   }
 
   public stopCarEngine() {
@@ -322,7 +360,9 @@ class SoundEngine {
       setTimeout(() => {
         this.engineOsc?.stop();
         this.engineOsc?.disconnect();
+        this.engineFilter?.disconnect();
         this.engineOsc = null;
+        this.engineFilter = null;
         this.engineGain = null;
       }, 120);
     }

@@ -5,6 +5,10 @@ import { VoxelAvatar } from './VoxelAvatar';
 import { VoxelVehicle } from './VoxelVehicle';
 import { AssetLoader, ASSET_KEYS } from './AssetLoader';
 import { ChunkManager } from './ChunkManager';
+import { PhysicsWorld } from './physics/PhysicsWorld';
+import { CollisionSystem } from './physics/CollisionSystem';
+import { VehiclePhysics } from './physics/VehiclePhysics';
+import { PlayerPhysics } from './physics/PlayerPhysics';
 
 export interface StationData {
   id: GameId;
@@ -48,8 +52,10 @@ export class LoungeWorld {
   public isJumping = false;
   public verticalVelocity = 0;
 
-  // Driveable Sports Car
+  // Driveable Sports Car & Physics
   public playerCar!: VoxelVehicle;
+  public vehiclePhysics!: VehiclePhysics;
+  public playerPhysics!: PlayerPhysics;
   public isDriving = false;
   public isNearCar = false;
   private carProximityRing!: THREE.Mesh;
@@ -194,7 +200,16 @@ export class LoungeWorld {
 
     this.setupCelestialLighting();
     this.chunkManager = new ChunkManager(this.scene);
-    this.chunkManager.updatePlayerPosition(this.playerPosition.z);
+
+    // Initialize Rapier 3D physics engine and static collision systems asynchronously
+    PhysicsWorld.getInstance().init().then(() => {
+      CollisionSystem.getInstance().initWorldColliders();
+      this.vehiclePhysics = new VehiclePhysics(this.playerCar.group.position);
+      this.playerPhysics = new PlayerPhysics(this.playerPosition);
+      this.chunkManager.updatePlayerPosition(this.playerPosition.z, 0);
+    });
+
+    this.chunkManager.updatePlayerPosition(this.playerPosition.z, 0);
 
     this.spawnEntities();
     this.buildGameBuildings();
@@ -511,9 +526,16 @@ export class LoungeWorld {
       soundEngine.stopCarEngine();
       this.avatar.setSittingPose(false);
       this.scene.add(this.avatar.group);
-      this.playerPosition.copy(this.playerCar.group.position).add(new THREE.Vector3(-2.6, 0, 0));
+
+      const exitPos = this.playerCar.group.position.clone().add(new THREE.Vector3(-2.6, 0, 0));
+      this.playerPosition.copy(exitPos);
       this.avatar.group.position.copy(this.playerPosition);
       this.avatar.group.visible = true;
+
+      if (this.playerPhysics) {
+        this.playerPhysics.setPosition(exitPos.x, exitPos.y, exitPos.z);
+      }
+
       if (this.onDrivingChange) this.onDrivingChange(false);
     } else {
       this.isDriving = true;
@@ -521,6 +543,12 @@ export class LoungeWorld {
       this.avatar.setSittingPose(true);
       this.avatar.group.position.set(0, 0.35, -0.4);
       this.playerCar.group.add(this.avatar.group);
+
+      if (this.vehiclePhysics) {
+        const carPos = this.playerCar.group.position;
+        this.vehiclePhysics.setPosition(carPos.x, carPos.y, carPos.z, this.playerCar.group.rotation.y);
+      }
+
       if (this.onDrivingChange) this.onDrivingChange(true);
     }
   }
@@ -544,6 +572,10 @@ export class LoungeWorld {
     }
     if (e.code === 'KeyT') {
       this.toggleDayNight();
+      return;
+    }
+    if (e.code === 'KeyM') {
+      soundEngine.toggleCarMute();
       return;
     }
 
@@ -571,9 +603,8 @@ export class LoungeWorld {
       case 'Space':
         if (this.isDriving) {
           this.keys.handbrake = true;
-        } else if (!this.isJumping) {
-          this.isJumping = true;
-          this.verticalVelocity = 8.5;
+        } else {
+          this.keys.jump = true;
         }
         break;
     }
@@ -603,6 +634,7 @@ export class LoungeWorld {
         break;
       case 'Space':
         this.keys.handbrake = false;
+        this.keys.jump = false;
         break;
     }
   };
@@ -644,17 +676,30 @@ export class LoungeWorld {
 
     soundEngine.playPlace('X');
     if (this.isDriving) {
-      this.playerCar.group.position.copy(station.position).add(new THREE.Vector3(0, 0, 10));
+      const targetPos = station.position.clone().add(new THREE.Vector3(0, 0, 10));
+      this.playerCar.group.position.copy(targetPos);
       this.playerCar.speed = 0;
+      if (this.vehiclePhysics) {
+        this.vehiclePhysics.setPosition(targetPos.x, targetPos.y, targetPos.z, 0);
+      }
     } else {
       this.playerPosition.copy(station.position).add(new THREE.Vector3(0, 0, 10));
       this.avatar.group.position.copy(this.playerPosition);
+      if (this.playerPhysics) {
+        this.playerPhysics.setPosition(this.playerPosition.x, this.playerPosition.y, this.playerPosition.z);
+      }
     }
   }
 
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
-    const delta = this.clock.getDelta();
+    const delta = Math.min(this.clock.getDelta(), 0.05);
+
+    // 1. Step Rapier 3D Physics engine
+    PhysicsWorld.getInstance().step(delta);
+
+    // 2. Process time-sliced background chunk queue (zero-lag 60 FPS)
+    this.chunkManager.processChunkQueue();
 
     this.updateDayNightCycle(delta);
 
@@ -671,10 +716,8 @@ export class LoungeWorld {
 
     if (this.isDriving) {
       this.updateDriving(delta);
-      this.chunkManager.updatePlayerPosition(this.playerCar.group.position.z);
     } else {
       this.updateWalking(delta);
-      this.chunkManager.updatePlayerPosition(this.playerPosition.z);
     }
 
     this.checkProximity();
@@ -703,8 +746,23 @@ export class LoungeWorld {
     if (this.keys.left || this.virtualJoystick.x < -0.2) steer = -1;
     if (this.keys.right || this.virtualJoystick.x > 0.2) steer = 1;
 
-    this.playerCar.update(delta, throttle, steer, this.keys.handbrake);
+    if (this.vehiclePhysics) {
+      this.vehiclePhysics.update(
+        delta,
+        throttle,
+        steer,
+        this.keys.handbrake,
+        this.playerCar.group
+      );
+      this.playerCar.speed = this.vehiclePhysics.speed;
+    } else {
+      this.playerCar.update(delta, throttle, steer, this.keys.handbrake);
+    }
+
     soundEngine.updateCarEngine(Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
+
+    // Predictive streaming ahead
+    this.chunkManager.updatePlayerPosition(this.playerCar.group.position.z, this.playerCar.speed);
 
     this.carProximityRing.position.copy(this.playerCar.group.position);
     this.carProximityRing.position.y = 0.04;
@@ -725,7 +783,7 @@ export class LoungeWorld {
   }
 
   private updateWalking(delta: number) {
-    const currentSpeed = (this.isSprinting ? this.speed * 1.6 : this.speed) * delta;
+    const targetSpeed = (this.isSprinting ? this.speed * 1.6 : this.speed);
 
     this._forward.set(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
     this._right.set(1, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
@@ -745,11 +803,28 @@ export class LoungeWorld {
     }
 
     const isMoving = this._moveDir.lengthSq() > 0.001;
+    if (isMoving) this._moveDir.normalize();
+
+    let isGrounded = true;
+
+    if (this.playerPhysics) {
+      const res = this.playerPhysics.update(
+        delta,
+        this._moveDir,
+        isMoving ? targetSpeed : 0,
+        this.keys.jump,
+        this.avatar.group
+      );
+      isGrounded = res.isGrounded;
+      this.playerPosition.copy(this.avatar.group.position);
+    } else {
+      if (isMoving) {
+        this.playerPosition.addScaledVector(this._moveDir, targetSpeed * delta);
+      }
+      this.avatar.group.position.copy(this.playerPosition);
+    }
 
     if (isMoving) {
-      this._moveDir.normalize();
-      this.playerPosition.addScaledVector(this._moveDir, currentSpeed);
-
       const targetAngle = Math.atan2(this._moveDir.x, this._moveDir.z);
       this.avatar.group.rotation.y = THREE.MathUtils.lerp(
         this.avatar.group.rotation.y,
@@ -758,18 +833,8 @@ export class LoungeWorld {
       );
     }
 
-    if (this.isJumping) {
-      this.playerPosition.y += this.verticalVelocity * delta;
-      this.verticalVelocity -= 24 * delta;
-      if (this.playerPosition.y <= 0) {
-        this.playerPosition.y = 0;
-        this.isJumping = false;
-        this.verticalVelocity = 0;
-      }
-    }
-
-    this.avatar.group.position.copy(this.playerPosition);
-    this.avatar.update(delta, isMoving, this.isSprinting, this.isJumping);
+    this.avatar.update(delta, isMoving, this.isSprinting, !isGrounded);
+    this.chunkManager.updatePlayerPosition(this.playerPosition.z, 0);
 
     // Follow camera
     const camOffset = new THREE.Vector3(
@@ -826,6 +891,10 @@ export class LoungeWorld {
       window.removeEventListener('pointermove', this.onPointerMove);
       window.removeEventListener('pointerup', this.onPointerUp);
     }
+
+    this.vehiclePhysics?.destroy();
+    this.playerPhysics?.destroy();
+    CollisionSystem.getInstance().clearAll();
 
     if (this.renderer) {
       this.renderer.dispose();
