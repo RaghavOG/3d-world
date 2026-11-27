@@ -64,6 +64,7 @@ export class LoungeWorld {
   public isDriving = false;
   public isNearCar = false;
   private carProximityRing!: THREE.Mesh;
+  public isAutodrive = false;
 
   private cameraDistance = 5.2;
   private cameraHeight = 2.6;
@@ -258,13 +259,24 @@ export class LoungeWorld {
       // 1. Preload all Kenney asset packs in parallel
       await loader.preloadAll();
 
-      // 2. Mount authentic Kenney sports car model onto player vehicle
-      const carGlb = loader.cloneModel(ASSET_KEYS.SEDAN_SPORTS);
-      if (carGlb) {
-        this.playerCar.setCustomModel(carGlb);
+      // 2. Mount authentic high-fidelity Roadster supercar model onto player vehicle
+      const [roadsterBody, roadsterWheel] = await Promise.all([
+        loader.loadRoadsterModel(),
+        loader.loadRoadsterWheel(),
+      ]);
+      if (roadsterBody && roadsterWheel && roadsterBody.children.length > 0) {
+        this.playerCar.setRoadsterModel(roadsterBody, roadsterWheel);
+      } else {
+        const carGlb = loader.cloneModel(ASSET_KEYS.SEDAN_SPORTS);
+        if (carGlb) {
+          this.playerCar.setCustomModel(carGlb);
+        }
       }
 
-      // 3. Refresh world chunks so realistic Kenney GLBs instantly populate buildings, trees, and streetlamps
+      // Preload roadside verge markers
+      await loader.loadVergeMarker();
+
+      // 3. Refresh world chunks so realistic 3D assets instantly populate buildings, trees, and streetlamps
       this.chunkManager.refreshChunksWithAssets();
     } catch (err) {
       console.warn('Asset preloading note:', err);
@@ -394,10 +406,9 @@ export class LoungeWorld {
     this.applyDayNightLighting();
   }
 
-  private updateDayNightCycle(_delta: number) {
-    if (!this.isManualTimeOverride) {
-      this.timeOfDay = this.getISTTimeOfDay();
-    }
+  private updateDayNightCycle(delta: number) {
+    // Naturally advance time slowly (1 real second = ~1.6 in-game minutes, ~15 mins for full day)
+    this.timeOfDay = (this.timeOfDay + delta * (24 / 900)) % 24;
     this.applyDayNightLighting();
   }
 
@@ -421,26 +432,26 @@ export class LoungeWorld {
     const isSunrise = this.timeOfDay >= 5.2 && this.timeOfDay <= 6.8;
 
     if (isNight) {
-      this.scene.background = new THREE.Color(0x0f172a);
+      this.scene.background = new THREE.Color(0x1e293b);
       if (this.scene.fog) {
-        this.scene.fog.color.set(0x0f172a);
+        this.scene.fog.color.set(0x1e293b);
         const f = this.scene.fog as THREE.Fog;
         f.near = 140;
-        f.far = 320;
+        f.far = 340;
       }
-      this.ambientLight.color.set(0x94a3b8);
-      this.ambientLight.intensity = 1.15;
+      this.ambientLight.color.set(0xcfd8dc);
+      this.ambientLight.intensity = 1.35;
       if (this.hemisphereLight) {
-        this.hemisphereLight.color.set(0x60a5fa);
-        this.hemisphereLight.groundColor.set(0x334155);
-        this.hemisphereLight.intensity = 1.45;
+        this.hemisphereLight.color.set(0x90caf9);
+        this.hemisphereLight.groundColor.set(0x455a64);
+        this.hemisphereLight.intensity = 1.6;
       }
-      this.sunLight.color.set(0xc7d2fe);
-      this.sunLight.intensity = 1.5;
+      this.sunLight.color.set(0x93c5fd);
+      this.sunLight.intensity = 1.8;
       this.starField.visible = true;
 
-      this.playerCar.leftHeadlightSpot.intensity = 12;
-      this.playerCar.rightHeadlightSpot.intensity = 12;
+      this.playerCar.leftHeadlightSpot.intensity = 16;
+      this.playerCar.rightHeadlightSpot.intensity = 16;
     } else if (isSunset || isSunrise) {
       this.scene.background = new THREE.Color(0xf97316);
       if (this.scene.fog) {
@@ -818,6 +829,11 @@ export class LoungeWorld {
       soundEngine.toggleCarMute();
       return;
     }
+    if (e.code === 'KeyC' && this.isDriving) {
+      this.isAutodrive = !this.isAutodrive;
+      soundEngine.playPlace(this.isAutodrive ? 'O' : 'X');
+      return;
+    }
 
     switch (e.code) {
       case 'KeyW':
@@ -939,6 +955,25 @@ export class LoungeWorld {
     this.checkProximity();
   }
 
+  public teleportToPosition(x: number, y: number, z: number) {
+    soundEngine.playPlace('X');
+    const landingPos = new THREE.Vector3(x, 0, z);
+    if (this.isDriving) {
+      this.playerCar.group.position.copy(landingPos);
+      this.playerCar.speed = 0;
+      if (this.vehiclePhysics) {
+        this.vehiclePhysics.setPosition(landingPos.x, landingPos.y, landingPos.z, 0);
+      }
+    } else {
+      this.playerPosition.copy(landingPos);
+      this.avatar.group.position.copy(this.playerPosition);
+      if (this.playerPhysics) {
+        this.playerPhysics.setPosition(landingPos.x, landingPos.y, landingPos.z);
+      }
+    }
+    this.checkProximity();
+  }
+
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     const delta = Math.min(this.clock.getDelta(), 0.05);
@@ -978,8 +1013,11 @@ export class LoungeWorld {
     this.npcManager?.update(delta, activePos, this.camera.position);
 
     if (this.carProximityRing) {
-      const scale = 1.0 + Math.sin(Date.now() * 0.005) * 0.1;
-      this.carProximityRing.scale.set(scale, scale, 1);
+      this.carProximityRing.visible = !this.isDriving;
+      if (!this.isDriving) {
+        const scale = 1.0 + Math.sin(Date.now() * 0.005) * 0.1;
+        this.carProximityRing.scale.set(scale, scale, 1);
+      }
     }
 
     this.stationObjects.forEach((stObj) => {
@@ -1001,23 +1039,44 @@ export class LoungeWorld {
     if (this.keys.left || this.virtualJoystick.x < -0.2) steer = -1;
     if (this.keys.right || this.virtualJoystick.x > 0.2) steer = 1;
 
+    if (this.isAutodrive) {
+      throttle = 1;
+      const currentX = this.playerCar.group.position.x;
+      const targetX = 4.4;
+      steer = Math.max(-0.35, Math.min(0.35, (targetX - currentX) * 0.18));
+    }
+
     if (this.vehiclePhysics) {
       this.vehiclePhysics.update(
         delta,
         throttle,
         steer,
         this.keys.handbrake,
-        this.playerCar.group
+        this.playerCar.group,
+        this.isSprinting
       );
       this.playerCar.speed = this.vehiclePhysics.speed;
+      this.playerCar.maxSpeed = this.vehiclePhysics.isBoosting
+        ? this.vehiclePhysics.boostSpeed
+        : this.vehiclePhysics.maxSpeed;
+      this.playerCar.updateDriftSmoke(delta, this.vehiclePhysics.isDrifting);
+      this.playerCar.setBrakingState(throttle < 0 || this.keys.handbrake);
     } else {
       this.playerCar.update(delta, throttle, steer, this.keys.handbrake);
     }
 
-    soundEngine.updateCarEngine(Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
+    const throttleRatio = Math.abs(throttle);
+    const speedRatio = Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed;
+    soundEngine.updateCarEngine(throttleRatio, speedRatio);
 
-    const isDrifting = this.keys.handbrake && Math.abs(this.playerCar.speed) > 4.5;
+    const isDrifting = this.vehiclePhysics
+      ? this.vehiclePhysics.isDrifting
+      : (this.keys.handbrake && Math.abs(this.playerCar.speed) > 4.5);
     soundEngine.setTireScreech(isDrifting);
+
+    if ((this.keys.handbrake || (throttle < 0 && this.playerCar.speed > 8.0)) && Math.abs(this.playerCar.speed) > 5.0) {
+      soundEngine.playTireBrakeSound();
+    }
 
     // 2D Predictive streaming ahead
     const carRotY = this.playerCar.group.rotation.y;

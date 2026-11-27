@@ -7,21 +7,101 @@ class SoundEngine {
   private ctx: AudioContext | null = null;
   public enabled: boolean = true;
 
-  // Car Engine Oscillator & Filter
+  // Car Engine Oscillator & Filter (Graceful fallback)
   private engineOsc: OscillatorNode | null = null;
   private engineFilter: BiquadFilterNode | null = null;
   private engineGain: GainNode | null = null;
   public isCarMuted: boolean = false;
+  private isEngineRunning: boolean = false;
+
+  // Decoded Audio Buffers & Looping Nodes
+  private accelAudioBuffer: AudioBuffer | null = null;
+  private brakeAudioBuffer: AudioBuffer | null = null;
+  private isLoadingAudio: boolean = false;
+  private audioBuffersLoaded: boolean = false;
+  private engineSourceNode: AudioBufferSourceNode | null = null;
+  private engineBufferGain: GainNode | null = null;
+  private lastBrakePlayTime: number = 0;
+
+  constructor() {
+    if (typeof window !== 'undefined') {
+      const unlockAudio = () => {
+        if (this.ctx && this.ctx.state === 'suspended') {
+          this.ctx.resume().catch(() => {});
+        }
+        if (!this.audioBuffersLoaded && !this.isLoadingAudio) {
+          this.loadAudioAssets();
+        }
+      };
+      window.addEventListener('pointerdown', unlockAudio, { passive: true, once: true });
+      window.addEventListener('keydown', unlockAudio, { passive: true, once: true });
+    }
+  }
+
+  private async loadAudioAssets() {
+    if (this.isLoadingAudio || this.audioBuffersLoaded) return;
+    this.initContext();
+    if (!this.ctx) return;
+    this.isLoadingAudio = true;
+
+    const loadBuffer = async (url: string): Promise<AudioBuffer | null> => {
+      try {
+        const res = await fetch(url);
+        if (!res.ok) return null;
+        const arrayBuf = await res.arrayBuffer();
+        if (!this.ctx) return null;
+
+        return await new Promise<AudioBuffer>((resolve, reject) => {
+          const promise = this.ctx!.decodeAudioData(
+            arrayBuf,
+            (buf) => resolve(buf),
+            (err) => reject(err)
+          );
+          if (promise && typeof promise.then === 'function') {
+            promise.then(resolve).catch(reject);
+          }
+        });
+      } catch (err) {
+        console.warn(`[SoundEngine] Could not load audio from ${url}:`, err);
+        return null;
+      }
+    };
+
+    try {
+      const [accelBuf, brakeBuf] = await Promise.all([
+        loadBuffer('/assets/audio/veh_accel.mp3'),
+        loadBuffer('/assets/audio/veh_brake.mp3'),
+      ]);
+
+      this.accelAudioBuffer = accelBuf;
+      this.brakeAudioBuffer = brakeBuf;
+      this.audioBuffersLoaded = true;
+
+      // If car engine was already started before audio assets finished decoding, spin up audio buffer source
+      if (this.isEngineRunning && !this.engineSourceNode && this.accelAudioBuffer) {
+        this.startBufferEngine();
+      }
+    } catch (e) {
+      console.warn('[SoundEngine] Error decoding vehicle audio assets:', e);
+    } finally {
+      this.isLoadingAudio = false;
+    }
+  }
 
   public toggleCarMute(): boolean {
     this.isCarMuted = !this.isCarMuted;
-    if (this.isCarMuted) {
-      if (this.engineGain && this.ctx) {
-        this.engineGain.gain.setValueAtTime(0, this.ctx.currentTime);
-      }
-    } else {
-      if (this.engineGain && this.ctx) {
-        this.engineGain.gain.setValueAtTime(0.07, this.ctx.currentTime);
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.isCarMuted) {
+        if (this.engineGain) this.engineGain.gain.setValueAtTime(0, now);
+        if (this.engineBufferGain) this.engineBufferGain.gain.setValueAtTime(0, now);
+        if (this.screechGain) this.screechGain.gain.setValueAtTime(0, now);
+      } else {
+        if (this.engineBufferGain) {
+          this.engineBufferGain.gain.setValueAtTime(0.12, now);
+        } else if (this.engineGain) {
+          this.engineGain.gain.setValueAtTime(0.07, now);
+        }
       }
     }
     return this.isCarMuted;
@@ -29,8 +109,19 @@ class SoundEngine {
 
   public setCarMuted(muted: boolean) {
     this.isCarMuted = muted;
-    if (this.engineGain && this.ctx) {
-      this.engineGain.gain.setValueAtTime(muted ? 0 : 0.07, this.ctx.currentTime);
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.isCarMuted) {
+        if (this.engineGain) this.engineGain.gain.setValueAtTime(0, now);
+        if (this.engineBufferGain) this.engineBufferGain.gain.setValueAtTime(0, now);
+        if (this.screechGain) this.screechGain.gain.setValueAtTime(0, now);
+      } else {
+        if (this.engineBufferGain) {
+          this.engineBufferGain.gain.setValueAtTime(0.12, now);
+        } else if (this.engineGain) {
+          this.engineGain.gain.setValueAtTime(0.07, now);
+        }
+      }
     }
   }
 
@@ -43,6 +134,9 @@ class SoundEngine {
     }
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
+    }
+    if (!this.audioBuffersLoaded && !this.isLoadingAudio) {
+      this.loadAudioAssets();
     }
   }
 
@@ -313,58 +407,198 @@ class SoundEngine {
 
   // --- VEHICLE & ENGINE SFX ---
 
-  public startCarEngine() {
-    if (!this.enabled || this.isCarMuted) return;
-    this.initContext();
-    if (!this.ctx || this.engineOsc) return;
+  private startBufferEngine() {
+    if (!this.ctx || !this.accelAudioBuffer || this.engineSourceNode) return;
+    try {
+      const now = this.ctx.currentTime;
+      const source = this.ctx.createBufferSource();
+      source.buffer = this.accelAudioBuffer;
+      source.loop = true;
+      source.playbackRate.setValueAtTime(0.7, now);
 
-    const now = this.ctx.currentTime;
-    this.engineOsc = this.ctx.createOscillator();
-    this.engineFilter = this.ctx.createBiquadFilter();
-    this.engineGain = this.ctx.createGain();
+      const gain = this.ctx.createGain();
+      gain.gain.setValueAtTime(this.isCarMuted ? 0 : 0.1, now);
 
-    // Warm deep rumble using triangle wave + lowpass filter instead of harsh buzzy sawtooth
-    this.engineOsc.type = 'triangle';
-    this.engineOsc.frequency.setValueAtTime(36, now);
+      source.connect(gain);
+      gain.connect(this.ctx.destination);
+      source.start(now);
 
-    this.engineFilter.type = 'lowpass';
-    this.engineFilter.frequency.setValueAtTime(160, now);
+      this.engineSourceNode = source;
+      this.engineBufferGain = gain;
 
-    this.engineGain.gain.setValueAtTime(this.isCarMuted ? 0 : 0.065, now);
-
-    this.engineOsc.connect(this.engineFilter);
-    this.engineFilter.connect(this.engineGain);
-    this.engineGain.connect(this.ctx.destination);
-
-    this.engineOsc.start(now);
+      // When audio buffer is active, silence the oscillator fallback
+      if (this.engineGain) {
+        this.engineGain.gain.setTargetAtTime(0, now, 0.05);
+      }
+    } catch (err) {
+      console.warn('[SoundEngine] startBufferEngine error:', err);
+    }
   }
 
-  public updateCarEngine(speedRatio: number) {
+  public startCarEngine() {
+    this.isEngineRunning = true;
+    if (!this.enabled || this.isCarMuted) return;
+    this.initContext();
+    if (!this.ctx) return;
+
+    // 1. If high-fidelity audio buffer is already loaded, start looping buffer
+    if (this.accelAudioBuffer && !this.engineSourceNode) {
+      this.startBufferEngine();
+    }
+
+    // 2. Synthesizer oscillator setup (graceful fallback when audio not yet loaded)
+    if (!this.engineOsc) {
+      const now = this.ctx.currentTime;
+      this.engineOsc = this.ctx.createOscillator();
+      this.engineFilter = this.ctx.createBiquadFilter();
+      this.engineGain = this.ctx.createGain();
+
+      // Warm deep rumble using triangle wave + lowpass filter
+      this.engineOsc.type = 'triangle';
+      this.engineOsc.frequency.setValueAtTime(36, now);
+
+      this.engineFilter.type = 'lowpass';
+      this.engineFilter.frequency.setValueAtTime(160, now);
+
+      // If buffer is playing, keep oscillator gain at 0; otherwise use 0.065
+      const initialOscGain = this.engineSourceNode ? 0 : (this.isCarMuted ? 0 : 0.065);
+      this.engineGain.gain.setValueAtTime(initialOscGain, now);
+
+      this.engineOsc.connect(this.engineFilter);
+      this.engineFilter.connect(this.engineGain);
+      this.engineGain.connect(this.ctx.destination);
+
+      this.engineOsc.start(now);
+    }
+  }
+
+  public updateCarEngine(throttleRatio: number, speedRatio?: number) {
+    let throttle = throttleRatio;
+    let speed = speedRatio;
+    if (speed === undefined) {
+      // Backwards-compatibility when called with single arg (speedRatio)
+      speed = throttleRatio;
+      throttle = speed > 0.05 ? 1.0 : 0.0;
+    }
+
+    throttle = Math.max(0, Math.min(1.0, throttle));
+    speed = Math.max(0, Math.min(1.5, speed));
+
     if (this.isCarMuted) {
       if (this.engineGain && this.ctx) {
         this.engineGain.gain.setValueAtTime(0, this.ctx.currentTime);
       }
+      if (this.engineBufferGain && this.ctx) {
+        this.engineBufferGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      }
       return;
     }
-    if (!this.engineOsc || !this.engineFilter || !this.ctx) return;
-    const targetFreq = 36 + speedRatio * 85;
-    const targetFilterFreq = 160 + speedRatio * 280;
-    this.engineOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.08);
-    this.engineFilter.frequency.setTargetAtTime(targetFilterFreq, this.ctx.currentTime, 0.08);
-    this.engineGain?.gain.setTargetAtTime(0.035 + speedRatio * 0.035, this.ctx.currentTime, 0.08);
+    if (!this.ctx) return;
+
+    // Lazily spin up buffer engine once asset finishes decoding
+    if (this.isEngineRunning && this.accelAudioBuffer && !this.engineSourceNode) {
+      this.startBufferEngine();
+    }
+
+    // High-fidelity audio sample playback:
+    if (this.engineSourceNode && this.engineBufferGain) {
+      // Dynamic playback rate modulated by vehicle speed/acceleration (0.6x idle to 1.8x pitch at top speed)
+      const targetRate = 0.6 + speed * 0.95 + throttle * 0.25;
+      const clampedRate = Math.max(0.6, Math.min(1.8, targetRate));
+      this.engineSourceNode.playbackRate.setTargetAtTime(clampedRate, this.ctx.currentTime, 0.06);
+
+      // Smooth gain scaled with speed and throttle (idle 0.08, up to 0.26)
+      const targetGain = 0.08 + speed * 0.12 + throttle * 0.06;
+      this.engineBufferGain.gain.setTargetAtTime(targetGain, this.ctx.currentTime, 0.06);
+
+      // Silence synthesizer oscillator fallback
+      if (this.engineGain) {
+        this.engineGain.gain.setTargetAtTime(0, this.ctx.currentTime, 0.06);
+      }
+    } else if (this.engineOsc && this.engineFilter && this.engineGain) {
+      // Procedural synthesizer fallback
+      const targetFreq = 36 + speed * 85;
+      const targetFilterFreq = 160 + speed * 280;
+      this.engineOsc.frequency.setTargetAtTime(targetFreq, this.ctx.currentTime, 0.08);
+      this.engineFilter.frequency.setTargetAtTime(targetFilterFreq, this.ctx.currentTime, 0.08);
+      this.engineGain.gain.setTargetAtTime(0.035 + speed * 0.035, this.ctx.currentTime, 0.08);
+    }
   }
 
   public stopCarEngine() {
-    if (this.engineOsc && this.ctx) {
-      this.engineGain?.gain.setTargetAtTime(0.001, this.ctx.currentTime, 0.1);
+    this.isEngineRunning = false;
+    if (this.ctx) {
+      const now = this.ctx.currentTime;
+      if (this.engineBufferGain) {
+        this.engineBufferGain.gain.setTargetAtTime(0.001, now, 0.08);
+      }
+      if (this.engineGain) {
+        this.engineGain.gain.setTargetAtTime(0.001, now, 0.08);
+      }
+
+      const sourceToStop = this.engineSourceNode;
+      const bufferGainToDisconnect = this.engineBufferGain;
+      const oscToStop = this.engineOsc;
+      const filterToDisconnect = this.engineFilter;
+      const oscGainToDisconnect = this.engineGain;
+
+      this.engineSourceNode = null;
+      this.engineBufferGain = null;
+      this.engineOsc = null;
+      this.engineFilter = null;
+      this.engineGain = null;
+
       setTimeout(() => {
-        this.engineOsc?.stop();
-        this.engineOsc?.disconnect();
-        this.engineFilter?.disconnect();
-        this.engineOsc = null;
-        this.engineFilter = null;
-        this.engineGain = null;
+        try {
+          sourceToStop?.stop();
+          sourceToStop?.disconnect();
+          bufferGainToDisconnect?.disconnect();
+        } catch {}
+        try {
+          oscToStop?.stop();
+          oscToStop?.disconnect();
+          filterToDisconnect?.disconnect();
+          oscGainToDisconnect?.disconnect();
+        } catch {}
       }, 120);
+    }
+  }
+
+  // --- TIRE BRAKE SOUND ---
+  public playTireBrakeSound(volume: number = 0.3) {
+    if (!this.enabled || this.isCarMuted) return;
+    this.initContext();
+    if (!this.ctx) return;
+
+    const now = this.ctx.currentTime;
+    // Debounce rapid frame calls
+    if (now - this.lastBrakePlayTime < 0.22) return;
+    this.lastBrakePlayTime = now;
+
+    if (this.brakeAudioBuffer) {
+      try {
+        const source = this.ctx.createBufferSource();
+        source.buffer = this.brakeAudioBuffer;
+        source.playbackRate.setValueAtTime(0.95 + Math.random() * 0.1, now);
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(volume, now);
+
+        const duration = Math.min(1.2, this.brakeAudioBuffer.duration);
+        gain.gain.setValueAtTime(volume, now + duration * 0.65);
+        gain.gain.exponentialRampToValueAtTime(0.001, now + duration);
+
+        source.connect(gain);
+        gain.connect(this.ctx.destination);
+        source.start(now);
+        source.stop(now + duration);
+      } catch (err) {
+        console.warn('[SoundEngine] playTireBrakeSound error:', err);
+      }
+    } else {
+      // Fallback procedural screech if audio buffer not loaded yet
+      this.setTireScreech(true);
+      setTimeout(() => this.setTireScreech(false), 200);
     }
   }
 

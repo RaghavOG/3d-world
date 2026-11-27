@@ -27,6 +27,8 @@ Thumbs.db
 # External reference projects (never commit)
 *-main/
 *-reference/
+*-ref/
+fastroads-ref/
 
 # TypeScript
 *.tsbuildinfo

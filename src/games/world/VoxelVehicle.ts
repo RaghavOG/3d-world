@@ -11,21 +11,67 @@ export class VoxelVehicle {
   public rightHeadlightSpot!: THREE.SpotLight;
   public customModel: THREE.Group | null = null;
 
+  // Authentic Roadster Body & Wheel Groups
+  public roadsterGroup: THREE.Group | null = null;
+  public roadsterWheels: THREE.Group[] = [];
+  public roadsterFrontWheels: THREE.Group[] = [];
+  public taillightMaterials: THREE.MeshStandardMaterial[] = [];
+
+  // Drift Tire Smoke Particle System
+  private smokeParticles: { mesh: THREE.Mesh; life: number; maxLife: number; velocity: THREE.Vector3 }[] = [];
+  private smokeGroup: THREE.Group;
+  private smokeGeo: THREE.SphereGeometry;
+  private smokeMat: THREE.MeshBasicMaterial;
+
+  // High-Speed Racing Cruising Tracers (Speed streaks behind car at high speed)
+  private tracerLeft!: THREE.Mesh;
+  private tracerRight!: THREE.Mesh;
+  private tracerMat!: THREE.MeshBasicMaterial;
+
   // Physics tuning
   public speed = 0;
-  public maxSpeed = 28.0;
-  public reverseMaxSpeed = -10.0;
-  public acceleration = 24.0;
-  public brakeForce = 36.0;
-  public friction = 5.0;
+  public maxSpeed = 52.0; // Fast cruising up to ~187 km/h
+  public reverseMaxSpeed = -12.0;
+  public acceleration = 38.0;
+  public brakeForce = 48.0;
+  public friction = 4.5;
   public steerAngle = 0;
-  public maxSteerAngle = 0.6;
-  public steerSpeed = 6.0;
+  public maxSteerAngle = 0.65;
+  public steerSpeed = 7.0;
 
   constructor(color: number = 0x00f0ff) {
     this.group = new THREE.Group();
     this.proceduralBody = new THREE.Group();
     this.group.add(this.proceduralBody);
+
+    // Particle Group for Tire Smoke
+    this.smokeGroup = new THREE.Group();
+    this.group.add(this.smokeGroup);
+    this.smokeGeo = new THREE.SphereGeometry(0.22, 6, 6);
+    this.smokeMat = new THREE.MeshBasicMaterial({
+      color: 0xe2e8f0,
+      transparent: true,
+      opacity: 0.55,
+      depthWrite: false,
+    });
+
+    // High Speed Streak Tracers
+    this.tracerMat = new THREE.MeshBasicMaterial({
+      color: 0x00f0ff,
+      transparent: true,
+      opacity: 0.0,
+      side: THREE.DoubleSide,
+    });
+    const tracerGeo = new THREE.PlaneGeometry(0.08, 3.2);
+    this.tracerLeft = new THREE.Mesh(tracerGeo, this.tracerMat);
+    this.tracerLeft.rotation.x = -Math.PI / 2;
+    this.tracerLeft.position.set(-0.85, 0.45, -2.6);
+
+    this.tracerRight = new THREE.Mesh(tracerGeo, this.tracerMat);
+    this.tracerRight.rotation.x = -Math.PI / 2;
+    this.tracerRight.position.set(0.85, 0.45, -2.6);
+
+    this.group.add(this.tracerLeft, this.tracerRight);
 
     // 1. Sleek Sportscar Body
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -158,9 +204,83 @@ export class VoxelVehicle {
   }
 
   /**
+   * Mount authentic slowroads Roadster chassis & 4 alloy wheels
+   */
+  public setRoadsterModel(body: THREE.Group, wheelModel: THREE.Group) {
+    if (this.roadsterGroup) {
+      this.group.remove(this.roadsterGroup);
+    }
+    if (this.customModel) {
+      this.group.remove(this.customModel);
+      this.customModel = null;
+    }
+
+    this.proceduralBody.visible = false;
+    this.wheelMounts.forEach((wm) => {
+      wm.visible = false;
+    });
+
+    this.roadsterGroup = new THREE.Group();
+
+    // Scale and attach Roadster chassis
+    const bodyClone = body.clone(true);
+    bodyClone.scale.set(1.15, 1.15, 1.15);
+    bodyClone.position.set(0, 0.45, 0);
+
+    // Save taillight materials for dynamic brake lighting
+    this.taillightMaterials = [];
+    bodyClone.traverse((child) => {
+      if ((child as THREE.Mesh).isMesh) {
+        const mesh = child as THREE.Mesh;
+        const name = mesh.name.toLowerCase();
+        if (name.includes('rearlight') || name.includes('redlight')) {
+          if (mesh.material) {
+            this.taillightMaterials.push(mesh.material as THREE.MeshStandardMaterial);
+          }
+        }
+      }
+    });
+
+    this.roadsterGroup.add(bodyClone);
+
+    // Position the 4 wheels: width ~1.5m, length ~2.7m
+    this.roadsterWheels = [];
+    this.roadsterFrontWheels = [];
+
+    const wheelOffsets = [
+      { x: -0.78, z: 1.38, isFront: true, isLeft: true },
+      { x: 0.78, z: 1.38, isFront: true, isLeft: false },
+      { x: -0.78, z: -1.38, isFront: false, isLeft: true },
+      { x: 0.78, z: -1.38, isFront: false, isLeft: false },
+    ];
+
+    wheelOffsets.forEach((pos) => {
+      const wheelMount = new THREE.Group();
+      wheelMount.position.set(pos.x, 0.35, pos.z);
+
+      const wheelMesh = wheelModel.clone(true);
+      wheelMesh.scale.set(1.05, 1.05, 1.05);
+      if (pos.isLeft) {
+        // Left wheel faces outwards
+        wheelMesh.rotation.y = Math.PI;
+      }
+      wheelMount.add(wheelMesh);
+
+      this.roadsterGroup!.add(wheelMount);
+      this.roadsterWheels.push(wheelMesh);
+      if (pos.isFront) {
+        this.roadsterFrontWheels.push(wheelMount);
+      }
+    });
+
+    this.group.add(this.roadsterGroup);
+  }
+
+  /**
    * Mount a realistic Kenney GLB vehicle model onto this physics controller
    */
   public setCustomModel(model: THREE.Group) {
+    if (this.roadsterGroup) return; // Keep high-fidelity roadster if already mounted
     if (this.customModel) {
       this.group.remove(this.customModel);
     }
@@ -179,6 +299,78 @@ export class VoxelVehicle {
     this.customModel.position.set(0, 0, 0);
 
     this.group.add(this.customModel);
+  }
+
+  /**
+   * Updates tire smoke particle emitter during active power drifting
+   */
+  public updateDriftSmoke(delta: number, isDrifting: boolean) {
+    // 1. Spawn smoke puff when actively drifting
+    if (isDrifting && Math.abs(this.speed) > 4.5 && this.smokeParticles.length < 32) {
+      const spawnPuff = (offsetSide: number) => {
+        const puff = new THREE.Mesh(this.smokeGeo, this.smokeMat.clone());
+        puff.position.set(
+          offsetSide * 0.78 + (Math.random() - 0.5) * 0.25,
+          0.12,
+          -1.4 + (Math.random() - 0.5) * 0.3
+        );
+        const scale = 0.5 + Math.random() * 0.5;
+        puff.scale.set(scale, scale, scale);
+        this.smokeGroup.add(puff);
+
+        this.smokeParticles.push({
+          mesh: puff,
+          life: 0,
+          maxLife: 0.6 + Math.random() * 0.35,
+          velocity: new THREE.Vector3(
+            (Math.random() - 0.5) * 1.5,
+            0.6 + Math.random() * 0.8,
+            -Math.sign(this.speed || 1) * (2.0 + Math.random() * 3.0)
+          ),
+        });
+      };
+
+      spawnPuff(-1);
+      spawnPuff(1);
+    }
+
+    // 2. Animate and remove aged smoke puffs
+    for (let i = this.smokeParticles.length - 1; i >= 0; i--) {
+      const p = this.smokeParticles[i];
+      p.life += delta;
+      p.mesh.position.addScaledVector(p.velocity, delta);
+      p.mesh.scale.addScalar(delta * 2.2);
+
+      const progress = p.life / p.maxLife;
+      (p.mesh.material as THREE.MeshBasicMaterial).opacity = Math.max(0, 0.55 * (1 - progress));
+
+      if (p.life >= p.maxLife) {
+        this.smokeGroup.remove(p.mesh);
+        p.mesh.geometry.dispose();
+        (p.mesh.material as THREE.Material).dispose();
+        this.smokeParticles.splice(i, 1);
+      }
+    }
+
+    // 3. High-Speed Racing Cruising Tracers (Speed streak lines trailing behind)
+    const isHighSpeed = Math.abs(this.speed) > 22.0;
+    const targetOpacity = isHighSpeed ? Math.min(0.85, (Math.abs(this.speed) - 22.0) / 20.0) : 0;
+    this.tracerMat.opacity = THREE.MathUtils.lerp(this.tracerMat.opacity, targetOpacity, delta * 8.0);
+    if (this.tracerMat.opacity > 0.05) {
+      const stretch = 1.0 + (Math.abs(this.speed) / this.maxSpeed) * 2.5;
+      this.tracerLeft.scale.set(1, stretch, 1);
+      this.tracerRight.scale.set(1, stretch, 1);
+    }
+  }
+
+  /**
+   * Dynamically flare rear brake lights when slowing down or in reverse
+   */
+  public setBrakingState(isBraking: boolean) {
+    const intensity = isBraking ? 3.5 : 1.4;
+    this.taillightMaterials.forEach((mat) => {
+      mat.emissiveIntensity = intensity;
+    });
   }
 
   public update(delta: number, throttle: number, steer: number, handbrake: boolean) {
@@ -219,6 +411,9 @@ export class VoxelVehicle {
     this.frontWheelsGroup.forEach((fg) => {
       fg.rotation.y = this.steerAngle;
     });
+    this.roadsterFrontWheels.forEach((fg) => {
+      fg.rotation.y = this.steerAngle;
+    });
 
     // 3. Move along orientation vector
     if (Math.abs(this.speed) > 0.1) {
@@ -237,6 +432,9 @@ export class VoxelVehicle {
       this.wheels.forEach((w) => {
         w.rotation.x += wheelRot;
       });
+      this.roadsterWheels.forEach((w) => {
+        w.rotation.x += wheelRot;
+      });
 
       // Subtle chassis roll during turns
       const roll = -this.steerAngle * (this.speed / this.maxSpeed) * 0.14;
@@ -244,11 +442,20 @@ export class VoxelVehicle {
       if (this.customModel) {
         this.customModel.rotation.z = roll;
       }
+      if (this.roadsterGroup) {
+        this.roadsterGroup.rotation.z = roll;
+      }
     } else {
       this.chassis.rotation.z = 0;
       if (this.customModel) {
         this.customModel.rotation.z = 0;
       }
+      if (this.roadsterGroup) {
+        this.roadsterGroup.rotation.z = 0;
+      }
     }
+
+    this.updateDriftSmoke(delta, handbrake && Math.abs(this.speed) > 4.5);
+    this.setBrakingState(throttle < 0 || handbrake);
   }
 }

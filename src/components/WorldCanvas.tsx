@@ -32,6 +32,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const [timeOfDay, setTimeOfDay] = useState(14.0);
   const [isNight, setIsNight] = useState(false);
   const [speed, setSpeed] = useState(0);
+  const [driftInfo, setDriftInfo] = useState({ isDrifting: false, points: 0, multiplier: 1.0 });
+  const [isAutodrive, setIsAutodrive] = useState(false);
 
   useEffect(() => {
     setIsMobile('ontouchstart' in window || navigator.maxTouchPoints > 0);
@@ -66,6 +68,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         setPlayerPos({ x: pos.x, z: pos.z });
         setPlayerYaw(worldRef.current.yaw);
         setSpeed(worldRef.current.isDriving ? worldRef.current.playerCar.speed : 0);
+        setIsAutodrive(worldRef.current.isAutodrive);
+
+        if (worldRef.current.vehiclePhysics) {
+          setDriftInfo({
+            isDrifting: worldRef.current.vehiclePhysics.isDrifting,
+            points: worldRef.current.vehiclePhysics.driftPoints,
+            multiplier: worldRef.current.vehiclePhysics.driftComboMultiplier,
+          });
+        }
       }
     }, 66);
 
@@ -116,6 +127,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const handleTeleport = (stationId: GameId) => {
     if (worldRef.current) {
       worldRef.current.teleportTo(stationId);
+    }
+  };
+
+  const handleHighwayTeleport = () => {
+    if (worldRef.current) {
+      worldRef.current.teleportToPosition(0, 0, 160);
     }
   };
 
@@ -307,6 +324,31 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         </div>
       )}
 
+      {/* Drift Points HUD Banner */}
+      {isDriving && (driftInfo.isDrifting || driftInfo.points > 0) && (
+        <div className="absolute top-28 right-6 z-40 flex flex-col items-end pointer-events-none animate-in fade-in zoom-in-95 duration-150">
+          <div className="px-4 py-2 rounded-2xl bg-gradient-to-r from-amber-500/90 to-rose-600/90 text-white font-black text-sm tracking-wider shadow-2xl flex items-center gap-2.5 border border-white/30 backdrop-blur-md">
+            <span>🔥 DRIFT</span>
+            <span className="text-amber-200">+{driftInfo.points.toLocaleString()} PTS</span>
+            {driftInfo.multiplier > 1.0 && (
+              <span className="px-1.5 py-0.5 rounded-lg bg-black/40 text-[11px] text-amber-300 font-bold">
+                x{driftInfo.multiplier.toFixed(1)}
+              </span>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Autodrive HUD Banner */}
+      {isDriving && isAutodrive && (
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
+          <div className="px-5 py-1.5 rounded-full bg-cyan-500/80 backdrop-blur-md text-white font-black text-xs tracking-widest shadow-2xl flex items-center gap-2 border border-white/30 animate-pulse">
+            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
+            <span>AUTODRIVE ACTIVE [C]</span>
+          </div>
+        </div>
+      )}
+
       {/* Bottom Navigation Dock */}
       <div className="absolute bottom-5 left-0 right-0 z-30 flex flex-col items-center gap-2 pointer-events-none px-4">
         {/* Desktop Navigation Helper Hint */}
@@ -315,7 +357,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             {isDriving ? (
               <>
                 <Car className="w-3.5 h-3.5 text-amber-400" />
-                <span><b>W:</b> Gas • <b>S:</b> Brake/Reverse • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>M:</b> City Map • <b>U:</b> Sound Mute • <b>F:</b> Exit Car</span>
+                <span><b>W:</b> Gas • <b>S:</b> Brake • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>Shift:</b> Nitro Boost • <b>C:</b> Autodrive • <b>M:</b> Map • <b>F:</b> Exit</span>
               </>
             ) : (
               <>
@@ -332,6 +374,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             <Compass className="w-3.5 h-3.5 text-cyan-400" />
             <span className="hidden sm:inline">Fast Travel:</span>
           </div>
+
+          {/* Scenic Highway cruise jump button */}
+          <button
+            onClick={handleHighwayTeleport}
+            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 text-xs font-semibold text-amber-300 hover:text-white transition-all whitespace-nowrap border border-amber-500/30"
+            title="Fast Travel to Scenic Grand Highway for long high-speed drives"
+          >
+            <span>🛣️🏎️</span>
+            <span>Scenic Highway</span>
+          </button>
 
           {[
             { id: 'wwe-fighters', name: 'WWE Colosseum', icon: '🥊⚡' },

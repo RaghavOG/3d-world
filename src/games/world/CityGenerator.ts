@@ -6,9 +6,56 @@ export class CityGenerator {
   private assetLoader: AssetLoader;
   private collisionSystem: CollisionSystem;
 
+  // Shared boundary materials & geometries for lot pads & property walls
+  private lotPadGeo: THREE.BoxGeometry;
+  private curbGeo: THREE.BoxGeometry;
+  private backWallGeo: THREE.BoxGeometry;
+  private sideWallGeo: THREE.BoxGeometry;
+  private frontWingWallGeo: THREE.BoxGeometry;
+  private pillarGeo: THREE.BoxGeometry;
+  private beaconGeo: THREE.BoxGeometry;
+
+  private lotPadMat: THREE.MeshStandardMaterial;
+  private curbMat: THREE.MeshStandardMaterial;
+  private wallMat: THREE.MeshStandardMaterial;
+  private pillarMat: THREE.MeshStandardMaterial;
+  private beaconMat: THREE.MeshBasicMaterial;
+
   constructor() {
     this.assetLoader = AssetLoader.getInstance();
     this.collisionSystem = CollisionSystem.getInstance();
+
+    this.lotPadGeo = new THREE.BoxGeometry(20.0, 0.12, 20.0);
+    this.curbGeo = new THREE.BoxGeometry(20.4, 0.14, 20.4);
+    this.backWallGeo = new THREE.BoxGeometry(20.0, 1.1, 0.35);
+    this.sideWallGeo = new THREE.BoxGeometry(0.35, 1.1, 20.0);
+    this.frontWingWallGeo = new THREE.BoxGeometry(6.0, 1.1, 0.35);
+    this.pillarGeo = new THREE.BoxGeometry(0.6, 1.4, 0.6);
+    this.beaconGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
+
+    this.lotPadMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.85,
+      metalness: 0.1,
+    });
+    this.curbMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.9,
+      metalness: 0.1,
+    });
+    this.wallMat = new THREE.MeshStandardMaterial({
+      color: 0x475569,
+      roughness: 0.85,
+      metalness: 0.15,
+    });
+    this.pillarMat = new THREE.MeshStandardMaterial({
+      color: 0x334155,
+      roughness: 0.8,
+      metalness: 0.2,
+    });
+    this.beaconMat = new THREE.MeshBasicMaterial({
+      color: 0xfbbf24,
+    });
   }
 
   /**
@@ -26,6 +73,10 @@ export class CityGenerator {
     // Avoid crowding the Central Entertainment Plaza
     const isPlaza = cx === 0 && (cz === 0 || cz === -1);
     if (isPlaza) return;
+
+    // Endless space for long drives / scenic highway corridor
+    const isScenicHighway = cz >= 2 && Math.abs(cx) <= 1;
+    if (isScenicHighway) return;
 
     const hasNorthSouthRoad = cx % 2 === 0;
     const hasEastWestRoad = cz % 2 === 0;
@@ -47,10 +98,10 @@ export class CityGenerator {
       slots.push({ x: 22, z: 24, rotY: -Math.PI / 2 });
     } else if (!hasNorthSouthRoad && hasEastWestRoad) {
       // Cross-Street Frontage (Buildings on North and South sidewalks)
-      slots.push({ x: -24, z: -20, rotY: Math.PI });
-      slots.push({ x: 24, z: -20, rotY: Math.PI });
-      slots.push({ x: -24, z: 20, rotY: 0 });
-      slots.push({ x: 24, z: 20, rotY: 0 });
+      slots.push({ x: -24, z: -20, rotY: 0 });
+      slots.push({ x: 24, z: -20, rotY: 0 });
+      slots.push({ x: -24, z: 20, rotY: Math.PI });
+      slots.push({ x: 24, z: 20, rotY: Math.PI });
     } else if (hasNorthSouthRoad && hasEastWestRoad) {
       // 4-Way Intersection Corner Buildings (placed at the 4 quadrant corners)
       slots.push({ x: -24, z: -24, rotY: Math.PI / 4 });
@@ -73,6 +124,113 @@ export class CityGenerator {
       const scaleBase = 15.0;
       const bldgHeight = scaleBase + heightVar;
 
+      // 1. Property Boundary & Lot Pad Group
+      const lotGroup = new THREE.Group();
+      lotGroup.position.set(slot.x, 0, slot.z);
+      lotGroup.rotation.y = slot.rotY;
+
+      // Paved lot ground pad (20m x 20m x 0.12m) at y = 0.06 with curb edge trim
+      const curb = new THREE.Mesh(this.curbGeo, this.curbMat);
+      curb.position.set(0, 0.05, 0);
+      curb.receiveShadow = true;
+      lotGroup.add(curb);
+
+      const lotPad = new THREE.Mesh(this.lotPadGeo, this.lotPadMat);
+      lotPad.position.set(0, 0.06, 0);
+      lotPad.receiveShadow = true;
+      lotGroup.add(lotPad);
+
+      // Perimeter boundary walls on the 3 outer sides (back, left, right)
+      const backWall = new THREE.Mesh(this.backWallGeo, this.wallMat);
+      backWall.position.set(0, 0.55, -9.825);
+      backWall.castShadow = true;
+      backWall.receiveShadow = true;
+
+      const leftWall = new THREE.Mesh(this.sideWallGeo, this.wallMat);
+      leftWall.position.set(-9.825, 0.55, 0);
+      leftWall.castShadow = true;
+      leftWall.receiveShadow = true;
+
+      const rightWall = new THREE.Mesh(this.sideWallGeo, this.wallMat);
+      rightWall.position.set(9.825, 0.55, 0);
+      rightWall.castShadow = true;
+      rightWall.receiveShadow = true;
+
+      // Two front wing walls leaving a clear 8m driveway entrance gap (-4m to +4m)
+      const frontLeftWall = new THREE.Mesh(this.frontWingWallGeo, this.wallMat);
+      frontLeftWall.position.set(-7.0, 0.55, 9.825);
+      frontLeftWall.castShadow = true;
+      frontLeftWall.receiveShadow = true;
+
+      const frontRightWall = new THREE.Mesh(this.frontWingWallGeo, this.wallMat);
+      frontRightWall.position.set(7.0, 0.55, 9.825);
+      frontRightWall.castShadow = true;
+      frontRightWall.receiveShadow = true;
+
+      // Entrance gate pillars on either side of the driveway opening
+      const pillarLeft = new THREE.Mesh(this.pillarGeo, this.pillarMat);
+      pillarLeft.position.set(-4.0, 0.7, 9.825);
+      pillarLeft.castShadow = true;
+      pillarLeft.receiveShadow = true;
+
+      const pillarRight = new THREE.Mesh(this.pillarGeo, this.pillarMat);
+      pillarRight.position.set(4.0, 0.7, 9.825);
+      pillarRight.castShadow = true;
+      pillarRight.receiveShadow = true;
+
+      // Warm glowing lantern beacons atop gate pillars
+      const beaconLeft = new THREE.Mesh(this.beaconGeo, this.beaconMat);
+      beaconLeft.position.set(-4.0, 1.55, 9.825);
+
+      const beaconRight = new THREE.Mesh(this.beaconGeo, this.beaconMat);
+      beaconRight.position.set(4.0, 1.55, 9.825);
+
+      lotGroup.add(
+        backWall,
+        leftWall,
+        rightWall,
+        frontLeftWall,
+        frontRightWall,
+        pillarLeft,
+        pillarRight,
+        beaconLeft,
+        beaconRight
+      );
+
+      group.add(lotGroup);
+
+      // Register Rapier static colliders for boundary walls and gate pillars
+      const cos = Math.cos(slot.rotY);
+      const sin = Math.sin(slot.rotY);
+      const registerWall = (lx: number, lz: number, w: number, h: number, d: number) => {
+        const wx = chunkCenterX + slot.x + (lx * cos + lz * sin);
+        const wz = chunkCenterZ + slot.z + (-lx * sin + lz * cos);
+        this.collisionSystem.registerChunkBuilding(
+          chunkKey,
+          wx,
+          0,
+          wz,
+          w,
+          h,
+          d,
+          slot.rotY
+        );
+      };
+
+      // 3 Outer Walls
+      registerWall(0, -9.825, 20.0, 1.1, 0.35); // Back
+      registerWall(-9.825, 0, 0.35, 1.1, 20.0); // Left
+      registerWall(9.825, 0, 0.35, 1.1, 20.0);  // Right
+
+      // 2 Front Wing Walls
+      registerWall(-7.0, 9.825, 6.0, 1.1, 0.35);
+      registerWall(7.0, 9.825, 6.0, 1.1, 0.35);
+
+      // 2 Gate Pillars
+      registerWall(-4.0, 9.825, 0.6, 1.4, 0.6);
+      registerWall(4.0, 9.825, 0.6, 1.4, 0.6);
+
+      // 2. Main Building Structure
       if (glbBuilding) {
         glbBuilding.scale.set(scaleBase, bldgHeight, scaleBase);
         glbBuilding.rotation.y = slot.rotY;

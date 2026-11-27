@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
+import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 
 export const ASSET_KEYS = {
   // Buildings
@@ -15,8 +16,11 @@ export const ASSET_KEYS = {
   // Roads / Props
   LIGHT_CURVED: 'light-curved',
   LIGHT_DOUBLE: 'light-double',
+  VERGE_MARKER: 'verge-marker',
   // Vehicles
   SEDAN_SPORTS: 'sedan-sports',
+  ROADSTER: 'roadster',
+  ROADSTER_WHEEL: 'roadster-wheel',
   SUV_LUXURY: 'suv-luxury',
   POLICE: 'police',
   RACE_FUTURE: 'race-future',
@@ -28,12 +32,16 @@ export const ASSET_KEYS = {
 export class AssetLoader {
   private static instance: AssetLoader;
   private loader: GLTFLoader;
+  private objLoader: OBJLoader;
+  private textureLoader: THREE.TextureLoader;
   private cache: Map<string, THREE.Group> = new Map();
   private isPreloaded = false;
   private preloadPromise: Promise<void> | null = null;
 
   private constructor() {
     this.loader = new GLTFLoader();
+    this.objLoader = new OBJLoader();
+    this.textureLoader = new THREE.TextureLoader();
   }
 
   public static getInstance(): AssetLoader {
@@ -178,6 +186,193 @@ export class AssetLoader {
     ];
     const key = treeKeys[Math.abs(seed) % treeKeys.length];
     return this.cloneModel(key);
+  }
+
+  /**
+   * Loads high-fidelity aerodynamic Roadster car body, wheels, and UV texture map
+   */
+  public async loadRoadsterModel(): Promise<THREE.Group> {
+    if (this.cache.has(ASSET_KEYS.ROADSTER)) {
+      return this.cloneModel(ASSET_KEYS.ROADSTER)!;
+    }
+
+    try {
+      // 1. Load Roadster texture map
+      const texture = await new Promise<THREE.Texture>((resolve, reject) => {
+        this.textureLoader.load(
+          '/assets/vehicles/roadster_map.jpg',
+          (tex) => {
+            tex.flipY = false;
+            tex.colorSpace = THREE.SRGBColorSpace;
+            resolve(tex);
+          },
+          undefined,
+          reject
+        );
+      });
+
+      // 2. Load Roadster chassis OBJ
+      const bodyObj = await new Promise<THREE.Group>((resolve, reject) => {
+        this.objLoader.load('/assets/vehicles/roadster.obj', resolve, undefined, reject);
+      });
+
+      const mapMat = new THREE.MeshStandardMaterial({
+        map: texture,
+        roughness: 0.28,
+        metalness: 0.82,
+      });
+
+      const headlightMat = new THREE.MeshStandardMaterial({
+        color: 0xffffff,
+        emissive: 0xffffee,
+        emissiveIntensity: 2.5,
+        roughness: 0.1,
+      });
+
+      const rearlightMat = new THREE.MeshStandardMaterial({
+        color: 0x881111,
+        emissive: 0xef4444,
+        emissiveIntensity: 1.8,
+        roughness: 0.2,
+      });
+
+      const redlightMat = new THREE.MeshStandardMaterial({
+        color: 0x661111,
+        emissive: 0xdc2626,
+        emissiveIntensity: 1.4,
+        roughness: 0.25,
+      });
+
+      const shadowMat = new THREE.MeshBasicMaterial({
+        color: 0x050505,
+        transparent: true,
+        opacity: 0.65,
+      });
+
+      bodyObj.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const name = mesh.name.toLowerCase();
+          if (name.includes('map') || name.includes('body')) {
+            mesh.material = mapMat;
+          } else if (name.includes('headlight')) {
+            mesh.material = headlightMat;
+          } else if (name.includes('rearlight')) {
+            mesh.material = rearlightMat;
+          } else if (name.includes('redlight')) {
+            mesh.material = redlightMat;
+          } else if (name.includes('shadow')) {
+            mesh.material = shadowMat;
+            mesh.castShadow = false;
+          }
+        }
+      });
+
+      // Orient: in OBJ length is along X (front at X=+3.5). Rotate -90 deg so front points +Z!
+      const roadsterRoot = new THREE.Group();
+      bodyObj.position.set(-1.46, -0.15, 0);
+      bodyObj.rotation.y = -Math.PI / 2;
+      roadsterRoot.add(bodyObj);
+
+      this.cache.set(ASSET_KEYS.ROADSTER, roadsterRoot);
+      return this.cloneModel(ASSET_KEYS.ROADSTER)!;
+    } catch (err) {
+      console.warn('Roadster model load warning, falling back:', err);
+      const fallback = new THREE.Group();
+      return fallback;
+    }
+  }
+
+  /**
+   * Loads high-fidelity Roadster wheel with rubber tire and alloy rim
+   */
+  public async loadRoadsterWheel(): Promise<THREE.Group> {
+    if (this.cache.has(ASSET_KEYS.ROADSTER_WHEEL)) {
+      return this.cloneModel(ASSET_KEYS.ROADSTER_WHEEL)!;
+    }
+
+    try {
+      const wheelObj = await new Promise<THREE.Group>((resolve, reject) => {
+        this.objLoader.load('/assets/vehicles/roadster_wheel.obj', resolve, undefined, reject);
+      });
+
+      const tireMat = new THREE.MeshStandardMaterial({
+        color: 0x18181b,
+        roughness: 0.88,
+        metalness: 0.08,
+      });
+      const rimMat = new THREE.MeshStandardMaterial({
+        color: 0xe2e8f0,
+        roughness: 0.2,
+        metalness: 0.95,
+      });
+      const shadowMat = new THREE.MeshBasicMaterial({ color: 0x09090b });
+
+      wheelObj.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          mesh.castShadow = true;
+          mesh.receiveShadow = true;
+          const name = mesh.name.toLowerCase();
+          if (name.includes('tire')) {
+            mesh.material = tireMat;
+          } else if (name.includes('metal') || name.includes('rim')) {
+            mesh.material = rimMat;
+          } else if (name.includes('shadow')) {
+            mesh.material = shadowMat;
+          }
+        }
+      });
+
+      this.cache.set(ASSET_KEYS.ROADSTER_WHEEL, wheelObj);
+      return this.cloneModel(ASSET_KEYS.ROADSTER_WHEEL)!;
+    } catch (err) {
+      console.warn('Roadster wheel load warning:', err);
+      return new THREE.Group();
+    }
+  }
+
+  /**
+   * Loads roadside guide reflector posts for the Scenic Grand Highway
+   */
+  public async loadVergeMarker(): Promise<THREE.Group> {
+    if (this.cache.has(ASSET_KEYS.VERGE_MARKER)) {
+      return this.cloneModel(ASSET_KEYS.VERGE_MARKER)!;
+    }
+
+    try {
+      const markerObj = await new Promise<THREE.Group>((resolve, reject) => {
+        this.objLoader.load('/assets/props/vergemarker.obj', resolve, undefined, reject);
+      });
+
+      const blackMat = new THREE.MeshStandardMaterial({ color: 0x18181b, roughness: 0.6 });
+      const whiteMat = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.35 });
+      const reflectorMat = new THREE.MeshBasicMaterial({ color: 0xf97316 });
+
+      markerObj.traverse((child) => {
+        if ((child as THREE.Mesh).isMesh) {
+          const mesh = child as THREE.Mesh;
+          mesh.castShadow = true;
+          const name = mesh.name.toLowerCase();
+          if (name.includes('black')) {
+            mesh.material = blackMat;
+          } else if (name.includes('white') || name.includes('bollard')) {
+            mesh.material = whiteMat;
+          } else if (name.includes('reflect')) {
+            mesh.material = reflectorMat;
+          }
+        }
+      });
+
+      markerObj.scale.set(1.4, 1.4, 1.4);
+      this.cache.set(ASSET_KEYS.VERGE_MARKER, markerObj);
+      return this.cloneModel(ASSET_KEYS.VERGE_MARKER)!;
+    } catch (err) {
+      console.warn('Verge marker load warning:', err);
+      return new THREE.Group();
+    }
   }
 
   public getRandomVehicle(seed: number): THREE.Group | null {

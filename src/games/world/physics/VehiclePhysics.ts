@@ -9,16 +9,28 @@ export class VehiclePhysics {
 
   // Vehicle dynamics parameters
   public speed = 0; // Forward scalar speed in m/s
-  public maxSpeed = 30.0; // ~108 km/h
-  public reverseMaxSpeed = -10.0;
-  public acceleration = 32.0; // m/s^2
-  public brakeForce = 45.0; // m/s^2
+  public maxSpeed = 52.0; // ~187 km/h (endless racing cruising top speed)
+  public boostSpeed = 68.0; // ~245 km/h (nitro racing top speed)
+  public reverseMaxSpeed = -14.0;
+  public acceleration = 40.0; // m/s^2
+  public boostAccel = 60.0; // m/s^2 faster acceleration when boosting
+  public brakeForce = 50.0; // m/s^2
   public lateralGrip = 14.0; // Tire lateral friction coefficient
-  public driftGrip = 3.2; // Reduced lateral friction during handbrake drift
-  public dragCoeff = 0.04; // Aerodynamic air drag
+  public driftGrip = 2.8; // Reduced lateral friction during handbrake drift
+  public dragCoeff = 0.022; // Aerodynamic air drag for high-speed cruising
   public steerAngle = 0;
-  public maxSteerAngle = 0.62;
-  public steerSpeed = 6.5;
+  public maxSteerAngle = 0.65;
+  public steerSpeed = 7.0;
+
+  // Nitro / Boost state
+  public isBoosting = false;
+
+  // Drift states
+  public isDrifting = false;
+  public driftAngle = 0; // Degrees of slip angle (up to 55 degrees)
+  public driftPoints = 0;
+  public driftComboMultiplier = 1.0;
+  private driftTimer = 0;
 
   private currentYaw = 0;
 
@@ -59,19 +71,28 @@ export class VehiclePhysics {
     throttle: number, // 1 = gas, -1 = brake/reverse, 0 = coast
     steerInput: number, // -1 = left, 1 = right
     handbrake: boolean,
-    targetGroup: THREE.Group
+    targetGroup: THREE.Group,
+    boostInput: boolean = false
   ) {
     if (!this.physics.isReady || !this.body) return;
+
+    // Clamp delta time to eliminate tab-switch physics instability
+    const dt = Math.min(delta, 0.05);
+
+    // 0. Nitro / Boost State
+    this.isBoosting = boostInput && throttle > 0;
+    const currentAccel = this.isBoosting ? this.boostAccel : this.acceleration;
+    const currentTopSpeed = this.isBoosting ? this.boostSpeed : this.maxSpeed;
 
     // 1. Steering calculation
     if (steerInput !== 0) {
       this.steerAngle = THREE.MathUtils.lerp(
         this.steerAngle,
         -steerInput * this.maxSteerAngle,
-        delta * this.steerSpeed
+        dt * this.steerSpeed
       );
     } else {
-      this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, 0, delta * 8.0);
+      this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, 0, dt * 8.0);
     }
 
     // 2. Get current linear velocity from Rapier
@@ -94,36 +115,71 @@ export class VehiclePhysics {
     let targetForwardSpeed = currentForwardSpeed;
 
     if (throttle > 0) {
-      targetForwardSpeed += this.acceleration * delta;
-      if (targetForwardSpeed > this.maxSpeed) targetForwardSpeed = this.maxSpeed;
+      targetForwardSpeed += currentAccel * dt;
+      if (targetForwardSpeed > currentTopSpeed) targetForwardSpeed = currentTopSpeed;
     } else if (throttle < 0) {
       if (currentForwardSpeed > 0.5) {
-        targetForwardSpeed = Math.max(0, currentForwardSpeed - this.brakeForce * delta);
+        targetForwardSpeed = Math.max(0, currentForwardSpeed - this.brakeForce * dt);
       } else {
-        targetForwardSpeed = Math.max(this.reverseMaxSpeed, currentForwardSpeed - this.acceleration * 0.7 * delta);
+        targetForwardSpeed = Math.max(this.reverseMaxSpeed, currentForwardSpeed - this.acceleration * 0.7 * dt);
       }
     } else {
       // Natural rolling resistance and air drag
-      const drag = this.dragCoeff * currentForwardSpeed * Math.abs(currentForwardSpeed) + 3.5;
+      const drag = this.dragCoeff * currentForwardSpeed * Math.abs(currentForwardSpeed) + 2.0;
       if (currentForwardSpeed > 0) {
-        targetForwardSpeed = Math.max(0, currentForwardSpeed - drag * delta);
+        targetForwardSpeed = Math.max(0, currentForwardSpeed - drag * dt);
       } else if (currentForwardSpeed < 0) {
-        targetForwardSpeed = Math.min(0, currentForwardSpeed + drag * delta);
+        targetForwardSpeed = Math.min(0, currentForwardSpeed + drag * dt);
       }
     }
 
-    if (handbrake) {
-      targetForwardSpeed *= Math.max(0, 1 - 5.0 * delta);
+    // 4. Refined Drift Mechanics:
+    // Handbrake + Steering at speed activates power drift, maintaining high forward slide velocity while allowing progressive slip angle up to 55 degrees
+    const isInitiatingDrift = handbrake && Math.abs(currentForwardSpeed) > 5.5 && Math.abs(steerInput) > 0.12;
+    const isContinuingDrift = this.isDrifting && (handbrake || Math.abs(steerInput) > 0.3) && Math.abs(currentForwardSpeed) > 4.5;
+    this.isDrifting = isInitiatingDrift || isContinuingDrift;
+
+    let newLateralSpeed = 0;
+    if (this.isDrifting) {
+      this.driftTimer += dt;
+      // Maintain high forward slide velocity during power drift (minimal speed bleed, powerslide maintains forward momentum)
+      const forwardBleedRate = throttle > 0 ? 0.06 : (handbrake ? 0.32 : 0.14);
+      targetForwardSpeed *= Math.max(0.85, 1.0 - forwardBleedRate * dt);
+
+      // Low lateral grip allows progressive sideways slip
+      const targetSlipVelocity = -steerInput * Math.min(24.0, Math.abs(currentForwardSpeed) * 0.48);
+      newLateralSpeed = THREE.MathUtils.lerp(
+        currentLateralSpeed,
+        targetSlipVelocity,
+        Math.min(1.0, this.driftGrip * dt)
+      );
+
+      // Progressive slip angle up to 55 degrees
+      const rawSlipAngle = Math.atan2(Math.abs(newLateralSpeed), Math.max(2.5, Math.abs(currentForwardSpeed))) * (180 / Math.PI);
+      this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, Math.min(55, rawSlipAngle * 1.4), dt * 8.0);
+
+      // Yield drift points and combo multiplier
+      if (this.driftAngle > 8) {
+        const pointsIncrement = this.driftAngle * Math.abs(currentForwardSpeed) * dt * 2.8 * this.driftComboMultiplier;
+        this.driftPoints += Math.round(pointsIncrement);
+        this.driftComboMultiplier = Math.min(5.0, 1.0 + this.driftTimer * 0.55);
+      }
+    } else {
+      this.driftTimer = 0;
+      this.driftComboMultiplier = 1.0;
+      this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, 0, dt * 10.0);
+      if (handbrake) {
+        // Stationary handbrake braking
+        targetForwardSpeed *= Math.max(0, 1 - 6.0 * dt);
+      }
+      newLateralSpeed = THREE.MathUtils.lerp(currentLateralSpeed, 0, Math.min(1.0, this.lateralGrip * dt));
     }
 
-    // 4. Lateral tire grip (cancels lateral drift unless drifting with handbrake)
-    const grip = handbrake ? this.driftGrip : this.lateralGrip;
-    const newLateralSpeed = THREE.MathUtils.lerp(currentLateralSpeed, 0, Math.min(1.0, grip * delta));
-
-    // 5. Angular steering yaw
+    // 5. Angular steering yaw (boosted during active drift for wide slide arcs)
     if (Math.abs(this.speed) > 0.2) {
-      const turnRate = (this.speed / this.maxSpeed) * this.steerAngle * 2.4;
-      this.currentYaw += turnRate * delta;
+      const yawMultiplier = this.isDrifting ? 3.8 : 2.4;
+      const turnRate = (this.speed / this.maxSpeed) * this.steerAngle * yawMultiplier;
+      this.currentYaw += turnRate * dt;
 
       const q = new this.physics.RAPIER.Quaternion(
         0,
@@ -146,8 +202,9 @@ export class VehiclePhysics {
     targetGroup.position.set(pos.x, Math.max(0, pos.y - 0.55), pos.z);
     targetGroup.rotation.y = this.currentYaw;
 
-    // Apply dynamic chassis roll during sharp turns
-    const rollAngle = -this.steerAngle * (this.speed / this.maxSpeed) * 0.12;
+    // Apply dynamic chassis roll during sharp turns & drifts
+    const rollFactor = this.isDrifting ? 0.18 : 0.12;
+    const rollAngle = -this.steerAngle * (this.speed / this.maxSpeed) * rollFactor;
     targetGroup.rotation.z = rollAngle;
   }
 
