@@ -4,8 +4,9 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LoungeWorld, StationData } from '@/games/world/LoungeWorld';
 import { VirtualJoystick } from './VirtualJoystick';
 import { CityMinimap } from './CityMinimap';
+import { WorldMapModal } from './WorldMapModal';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 interface WorldCanvasProps {
@@ -21,6 +22,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const [isNearCar, setIsNearCar] = useState(false);
   const [isCarMuted, setIsCarMuted] = useState(soundEngine.isCarMuted);
   const [isMobile, setIsMobile] = useState(false);
+  const [isMapOpen, setIsMapOpen] = useState(false);
 
   // Minimap & World state
   const [playerPos, setPlayerPos] = useState({ x: 0, z: 14 });
@@ -70,7 +72,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         }
       }
       if (e.code === 'KeyM') {
-        setIsCarMuted(soundEngine.isCarMuted);
+        setIsMapOpen((prev) => !prev);
+        soundEngine.playPlace('O');
+      }
+      if (e.code === 'KeyU') {
+        const muted = soundEngine.toggleCarMute();
+        setIsCarMuted(muted);
       }
     };
     window.addEventListener('keydown', handleKeyDown);
@@ -125,6 +132,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         isDriving={isDriving}
         speed={speed}
         onToggleDayNight={handleToggleDayNight}
+        onOpenMap={() => {
+          setIsMapOpen(true);
+          soundEngine.playPlace('O');
+        }}
       />
 
       {/* Car Driving Prompt (Appears when near the sports car on foot) */}
@@ -192,14 +203,26 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         </div>
       )}
 
-      {/* Quick Controls: Drive Car & Engine Mute Toggle Buttons */}
+      {/* Quick Controls: Drive Car, City Map & Audio Buttons */}
       <div className="absolute top-20 left-4 z-40 flex items-center gap-2.5 pointer-events-auto">
+        <button
+          onClick={() => {
+            setIsMapOpen(true);
+            soundEngine.playPlace('O');
+          }}
+          className="flex items-center gap-2 px-3.5 py-2 rounded-2xl bg-cyan-500/20 hover:bg-cyan-500/30 text-cyan-400 border border-cyan-500/40 text-xs font-bold shadow-xl transition-all active:scale-95"
+          title="Open Full City Map & Gaming Hubs (M key)"
+        >
+          <Map className="w-4 h-4" />
+          <span>City Map [M]</span>
+        </button>
+
         <button
           onClick={handleToggleCar}
           className={`flex items-center gap-2 px-4 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
             isDriving
               ? 'bg-amber-500/20 text-amber-400 border-amber-500/40 hover:bg-amber-500/30'
-              : 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40 hover:bg-cyan-500/30'
+              : 'bg-slate-800/80 text-slate-300 border-white/10 hover:text-white hover:bg-slate-800'
           }`}
         >
           <Car className="w-4 h-4" />
@@ -216,10 +239,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
               ? 'bg-rose-500/20 text-rose-400 border-rose-500/40 hover:bg-rose-500/30'
               : 'bg-slate-800/80 text-slate-300 border-white/10 hover:text-white hover:bg-slate-800'
           }`}
-          title="Toggle Car Audio Noise (M key)"
+          title="Toggle Car Audio Noise (U key)"
         >
           {isCarMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
-          <span>{isCarMuted ? 'Engine: Muted [M]' : 'Engine Sound [M]'}</span>
+          <span>{isCarMuted ? 'Muted' : 'Sound'}</span>
         </button>
       </div>
 
@@ -238,12 +261,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             {isDriving ? (
               <>
                 <Car className="w-3.5 h-3.5 text-amber-400" />
-                <span><b>W:</b> Gas • <b>S:</b> Brake/Reverse • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>M:</b> Mute Engine • <b>F:</b> Exit Car</span>
+                <span><b>W:</b> Gas • <b>S:</b> Brake/Reverse • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>M:</b> City Map • <b>U:</b> Sound Mute • <b>F:</b> Exit Car</span>
               </>
             ) : (
               <>
                 <Footprints className="w-3.5 h-3.5 text-cyan-400" />
-                <span><b>W A S D:</b> Walk (pass freely between trees) • <b>Space:</b> Jump • <b>F:</b> Drive Car • <b>T:</b> Toggle Day/Night</span>
+                <span><b>W A S D:</b> Walk • <b>Space:</b> Jump • <b>F:</b> Drive Car • <b>M:</b> City Map & Hubs • <b>T:</b> Toggle Day/Night</span>
               </>
             )}
           </div>
@@ -275,6 +298,19 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
           ))}
         </div>
       </div>
+
+      {/* Interactive Full City Map & Gaming Hubs Modal */}
+      <WorldMapModal
+        isOpen={isMapOpen}
+        onClose={() => setIsMapOpen(false)}
+        stations={worldRef.current?.stations || []}
+        playerPos={playerPos}
+        playerYaw={playerYaw}
+        isDriving={isDriving}
+        timeOfDay={timeOfDay}
+        onFastTravel={handleTeleport}
+        onLaunchGame={onLaunchGame}
+      />
     </div>
   );
 };

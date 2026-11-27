@@ -11,6 +11,7 @@ interface CityMinimapProps {
   isDriving: boolean;
   speed: number;
   onToggleDayNight: () => void;
+  onOpenMap?: () => void;
 }
 
 export const CityMinimap: React.FC<CityMinimapProps> = ({
@@ -21,6 +22,7 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   isDriving,
   speed,
   onToggleDayNight,
+  onOpenMap,
 }) => {
   // Format hour into 12-hour AM/PM with IST (Indian Standard Time)
   const hourInt = Math.floor(timeOfDay);
@@ -98,10 +100,14 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
         </div>
       )}
 
-      {/* Circular Radar Minimap */}
-      <div className="relative w-[120px] h-[120px] rounded-full bg-lounge-800/90 backdrop-blur-md border-2 border-white/15 shadow-2xl overflow-hidden pointer-events-auto">
+      {/* Circular Radar Minimap (Click to Expand Full World Map) */}
+      <div
+        onClick={onOpenMap}
+        title="Click to Open Full City Map [M]"
+        className="relative w-[120px] h-[120px] rounded-full bg-lounge-800/90 backdrop-blur-md border-2 border-white/15 shadow-2xl overflow-hidden pointer-events-auto cursor-pointer hover:border-cyan-400/70 hover:scale-105 active:scale-95 transition-all group"
+      >
         {/* Radar Crosshairs */}
-        <div className="absolute inset-0 flex items-center justify-center">
+        <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="w-full h-[1px] bg-white/5" />
           <div className="h-full w-[1px] bg-white/5 absolute" />
           <div className="w-20 h-20 rounded-full border border-white/5 absolute" />
@@ -109,9 +115,9 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
 
         {/* Road representations on radar */}
         {/* Main Avenue */}
-        <div className="absolute left-[54px] top-0 bottom-0 w-[12px] bg-slate-700/40" />
+        <div className="absolute left-[54px] top-0 bottom-0 w-[12px] bg-slate-700/40 pointer-events-none" />
         {/* Cross Avenue */}
-        <div className="absolute top-[54px] left-0 right-0 h-[12px] bg-slate-700/40" />
+        <div className="absolute top-[54px] left-0 right-0 h-[12px] bg-slate-700/40 pointer-events-none" />
 
         {/* Building Pins */}
         {buildings.map((b, i) => {
@@ -121,7 +127,7 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
             <div
               key={i}
               style={{ left: `${bx}px`, top: `${by}px` }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 text-[10px] transform drop-shadow"
+              className="absolute -translate-x-1/2 -translate-y-1/2 text-[10px] transform drop-shadow pointer-events-none"
             >
               {b.icon}
             </div>
@@ -135,15 +141,22 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
             top: `${playerMapY}px`,
             transform: `translate(-50%, -50%) rotate(${playerYaw}rad)`,
           }}
-          className="absolute w-3 h-3 flex items-center justify-center"
+          className="absolute w-3 h-3 flex items-center justify-center pointer-events-none"
         >
           <div className="w-2.5 h-2.5 bg-cyan-400 rounded-full shadow-lg shadow-cyan-400/80 border border-white" />
         </div>
 
         {/* Compass Cardinal 'N' */}
-        <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[9px] font-black text-cyan-400 font-mono">
+        <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[9px] font-black text-cyan-400 font-mono pointer-events-none">
           N
         </span>
+
+        {/* Hover Hint Overlay */}
+        <div className="absolute inset-0 bg-cyan-500/20 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity pointer-events-none">
+          <span className="text-[10px] font-black text-white bg-black/70 px-2 py-0.5 rounded-full uppercase tracking-wider border border-cyan-400/50">
+            Map [M]
+          </span>
+        </div>
       </div>
     </div>
   );
