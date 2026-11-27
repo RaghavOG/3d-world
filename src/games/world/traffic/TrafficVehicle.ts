@@ -2,6 +2,7 @@ import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { AssetLoader, ASSET_KEYS } from '../AssetLoader';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
+import { getTrafficSignal } from '../RoadGenerator';
 
 export interface WorldRoadLane {
   id: string;
@@ -170,6 +171,19 @@ export class TrafficVehicle {
         // AI car ahead: match their speed or brake
         desiredSpeed = Math.min(desiredSpeed, other.speed * 0.7);
         if (dot < 7) desiredSpeed = 0;
+        isBraking = true;
+      }
+    }
+
+    // 2. Traffic Light Intersection Signal Check
+    const distToEnd = this.currentLane.length - this.progress;
+    if (distToEnd < 15 && distToEnd > 3) {
+      const signal = getTrafficSignal();
+      const isNorthSouth = Math.abs(this.currentLane.direction.z) > 0.7;
+      const mySignal = isNorthSouth ? signal.nsColor : signal.ewColor;
+
+      if (mySignal === 'RED' || mySignal === 'YELLOW') {
+        desiredSpeed = 0;
         isBraking = true;
       }
     }

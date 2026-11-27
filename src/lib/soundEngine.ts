@@ -368,6 +368,54 @@ class SoundEngine {
     }
   }
 
+  // --- DRIFT TIRE SCREECH ---
+  private screechOsc: OscillatorNode | null = null;
+  private screechGain: GainNode | null = null;
+
+  public setTireScreech(active: boolean) {
+    if (!this.enabled || this.isCarMuted) {
+      if (this.screechGain && this.ctx) {
+        this.screechGain.gain.setValueAtTime(0, this.ctx.currentTime);
+      }
+      return;
+    }
+    this.initContext();
+    if (!this.ctx) return;
+
+    if (active) {
+      if (!this.screechOsc) {
+        const now = this.ctx.currentTime;
+        this.screechOsc = this.ctx.createOscillator();
+        const filter = this.ctx.createBiquadFilter();
+        this.screechGain = this.ctx.createGain();
+
+        this.screechOsc.type = 'sawtooth';
+        this.screechOsc.frequency.setValueAtTime(740, now);
+
+        filter.type = 'bandpass';
+        filter.frequency.setValueAtTime(820, now);
+        filter.Q.setValueAtTime(3.5, now);
+
+        this.screechGain.gain.setValueAtTime(0.04, now);
+
+        this.screechOsc.connect(filter);
+        filter.connect(this.screechGain);
+        this.screechGain.connect(this.ctx.destination);
+        this.screechOsc.start(now);
+      }
+    } else {
+      if (this.screechOsc && this.ctx) {
+        this.screechGain?.gain.setTargetAtTime(0.0001, this.ctx.currentTime, 0.05);
+        setTimeout(() => {
+          this.screechOsc?.stop();
+          this.screechOsc?.disconnect();
+          this.screechOsc = null;
+          this.screechGain = null;
+        }, 60);
+      }
+    }
+  }
+
   public playCarHonk() {
     if (!this.enabled) return;
     this.initContext();

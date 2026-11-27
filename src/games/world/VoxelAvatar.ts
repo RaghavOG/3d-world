@@ -250,57 +250,68 @@ export class VoxelAvatar {
       return;
     }
 
-    // 2. COMBAT ANIMATION: PUNCH (Jab/Cross with Torso Twist)
+    // 2. COMBAT ANIMATION: PUNCH (Fast Jab / Cross with Torso Lunge)
     if (this.isPunching) {
-      this.punchTime += delta * 16; // Fast punch speed
+      this.punchTime += delta * 15; // Snappy punch speed
       const prog = Math.sin(this.punchTime);
 
-      // Right arm punches forward straight
+      // Right arm punches forward straight & extends towards +Z
       this.rightArmGroup.rotation.x = -Math.PI / 1.7 * prog;
-      this.rightArmGroup.rotation.z = -0.15 * prog;
+      this.rightArmGroup.rotation.z = -0.2 * prog;
+      this.rightArmGroup.position.z = prog * 0.35;
 
-      // Torso twists into the punch
-      this.torsoGroup.rotation.y = -0.35 * prog;
-      this.headGroup.rotation.y = 0.2 * prog; // Head stays focused forward
+      // Torso lunges forward and twists into the punch
+      this.torsoGroup.position.z = prog * 0.22;
+      this.torsoGroup.rotation.y = -0.4 * prog;
+      this.headGroup.position.z = prog * 0.2;
+      this.headGroup.rotation.y = 0.25 * prog; // Head stays focused on opponent
 
-      // Left arm holds high boxing guard
-      this.leftArmGroup.rotation.x = -Math.PI / 2.5 * prog;
-      this.leftArmGroup.rotation.z = 0.3 * prog;
+      // Left arm holds tight high boxing guard
+      this.leftArmGroup.rotation.x = -Math.PI / 2.3 * prog;
+      this.leftArmGroup.rotation.z = 0.35 * prog;
 
       if (this.punchTime >= Math.PI) {
         this.isPunching = false;
         this.punchTime = 0;
         this.rightArmGroup.rotation.set(0, 0, 0);
+        this.rightArmGroup.position.z = 0;
         this.leftArmGroup.rotation.set(0, 0, 0);
         this.torsoGroup.rotation.set(0, 0, 0);
+        this.torsoGroup.position.z = 0;
         this.headGroup.rotation.set(0, 0, 0);
+        this.headGroup.position.z = 0;
       }
       return;
     }
 
-    // 3. COMBAT ANIMATION: HEAVY KICK (Dropkick / High Kick)
+    // 3. COMBAT ANIMATION: HEAVY KICK (Dropkick / High Roundhouse Kick)
     if (this.isKicking) {
-      this.kickTime += delta * 12; // Powerful snap kick
+      this.kickTime += delta * 11; // Powerful heavy kick
       const prog = Math.sin(this.kickTime);
 
-      // Right leg snaps high up in the air!
-      this.rightLegGroup.rotation.x = -Math.PI / 1.6 * prog;
+      // Right leg snaps high up in the air & extends forward towards +Z!
+      this.rightLegGroup.rotation.x = -Math.PI / 1.55 * prog;
       this.rightLegGroup.rotation.z = 0.25 * prog;
+      this.rightLegGroup.position.z = prog * 0.45;
 
-      // Body leans backward for balance
-      this.torsoGroup.rotation.x = -0.35 * prog;
+      // Body lunges forward and leans dynamically
+      this.torsoGroup.position.z = prog * 0.2;
+      this.torsoGroup.rotation.x = -0.3 * prog;
+      this.torsoGroup.rotation.y = 0.25 * prog;
 
       // Arms flare out dynamically for wrestling balance
-      this.leftArmGroup.rotation.z = -0.8 * prog;
-      this.leftArmGroup.rotation.x = -0.4 * prog;
-      this.rightArmGroup.rotation.z = 0.8 * prog;
-      this.rightArmGroup.rotation.x = -0.4 * prog;
+      this.leftArmGroup.rotation.z = -0.85 * prog;
+      this.leftArmGroup.rotation.x = -0.45 * prog;
+      this.rightArmGroup.rotation.z = 0.85 * prog;
+      this.rightArmGroup.rotation.x = -0.45 * prog;
 
       if (this.kickTime >= Math.PI) {
         this.isKicking = false;
         this.kickTime = 0;
         this.rightLegGroup.rotation.set(0, 0, 0);
+        this.rightLegGroup.position.z = 0;
         this.torsoGroup.rotation.set(0, 0, 0);
+        this.torsoGroup.position.z = 0;
         this.leftArmGroup.rotation.set(0, 0, 0);
         this.rightArmGroup.rotation.set(0, 0, 0);
       }

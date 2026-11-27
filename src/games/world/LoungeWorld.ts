@@ -662,6 +662,7 @@ export class LoungeWorld {
       case 'Space':
         this.keys.handbrake = false;
         this.keys.jump = false;
+        soundEngine.setTireScreech(false);
         break;
     }
   };
@@ -793,6 +794,9 @@ export class LoungeWorld {
     }
 
     soundEngine.updateCarEngine(Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
+
+    const isDrifting = this.keys.handbrake && Math.abs(this.playerCar.speed) > 4.5;
+    soundEngine.setTireScreech(isDrifting);
 
     // 2D Predictive streaming ahead
     const carRotY = this.playerCar.group.rotation.y;

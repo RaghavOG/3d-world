@@ -14,6 +14,22 @@ export interface RoadIntersection {
   radius: number;
 }
 
+export function getTrafficSignal(timeSeconds: number = Date.now() / 1000): {
+  nsColor: 'GREEN' | 'YELLOW' | 'RED';
+  ewColor: 'GREEN' | 'YELLOW' | 'RED';
+} {
+  const cycle = timeSeconds % 20; // 20-second cycle
+  if (cycle < 8.0) {
+    return { nsColor: 'GREEN', ewColor: 'RED' };
+  } else if (cycle < 10.0) {
+    return { nsColor: 'YELLOW', ewColor: 'RED' };
+  } else if (cycle < 18.0) {
+    return { nsColor: 'RED', ewColor: 'GREEN' };
+  } else {
+    return { nsColor: 'RED', ewColor: 'YELLOW' };
+  }
+}
+
 export interface ChunkRoadData {
   group: THREE.Group;
   lanes: RoadLane[];
@@ -189,6 +205,54 @@ export class RoadGenerator {
       };
       addZebraEW(-avenueWidth / 2 - 2);
       addZebraEW(avenueWidth / 2 + 2);
+
+      // 4-Way Traffic Light Signal Towers
+      const addTrafficLight = (x: number, z: number, facingY: number) => {
+        const tlGroup = new THREE.Group();
+        tlGroup.position.set(x, 0, z);
+        tlGroup.rotation.y = facingY;
+
+        // Vertical steel mast
+        const mastGeo = new THREE.CylinderGeometry(0.12, 0.14, 5.0, 8);
+        const mastMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.5 });
+        const mast = new THREE.Mesh(mastGeo, mastMat);
+        mast.position.y = 2.5;
+        tlGroup.add(mast);
+
+        // Cantilever arm extending towards roadway
+        const armGeo = new THREE.BoxGeometry(0.1, 0.1, 2.4);
+        const arm = new THREE.Mesh(armGeo, mastMat);
+        arm.position.set(0, 4.8, 1.2);
+        tlGroup.add(arm);
+
+        // Signal Housing Box
+        const boxGeo = new THREE.BoxGeometry(0.4, 1.2, 0.35);
+        const boxMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.7 });
+        const box = new THREE.Mesh(boxGeo, boxMat);
+        box.position.set(0, 4.3, 2.2);
+        tlGroup.add(box);
+
+        // Lenses: Red, Yellow, Green
+        const lensGeo = new THREE.SphereGeometry(0.11, 8, 8);
+        const redLens = new THREE.Mesh(lensGeo, new THREE.MeshBasicMaterial({ color: 0xef4444 }));
+        redLens.position.set(0, 4.65, 2.38);
+
+        const yellowLens = new THREE.Mesh(lensGeo, new THREE.MeshBasicMaterial({ color: 0xf59e0b }));
+        yellowLens.position.set(0, 4.3, 2.38);
+
+        const greenLens = new THREE.Mesh(lensGeo, new THREE.MeshBasicMaterial({ color: 0x10b981 }));
+        greenLens.position.set(0, 3.95, 2.38);
+
+        tlGroup.add(redLens, yellowLens, greenLens);
+        group.add(tlGroup);
+      };
+
+      const cornerX = avenueWidth / 2 + 1.2;
+      const cornerZ = streetWidth / 2 + 1.2;
+      addTrafficLight(-cornerX, -cornerZ, 0);
+      addTrafficLight(cornerX, -cornerZ, -Math.PI / 2);
+      addTrafficLight(cornerX, cornerZ, Math.PI);
+      addTrafficLight(-cornerX, cornerZ, Math.PI / 2);
     }
 
     return { group, lanes, intersections };

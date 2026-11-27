@@ -134,7 +134,7 @@ export class WWEFighter3D extends BaseGameEngine {
       hairColor: 0x1e293b,
       headphoneColor: 0x00f0ff,
     });
-    this.p1Avatar.group.position.set(-2, 0.8, 0);
+    this.p1Avatar.group.position.set(-1.5, 0.8, 0);
     this.p1Avatar.group.rotation.y = Math.PI / 2;
     this.scene.add(this.p1Avatar.group);
 
@@ -146,7 +146,7 @@ export class WWEFighter3D extends BaseGameEngine {
       hairColor: 0x451a03,
       headphoneColor: 0xfbbf24,
     });
-    this.p2Avatar.group.position.set(2, 0.8, 0);
+    this.p2Avatar.group.position.set(1.5, 0.8, 0);
     this.p2Avatar.group.rotation.y = -Math.PI / 2;
     this.scene.add(this.p2Avatar.group);
   }
@@ -225,19 +225,19 @@ export class WWEFighter3D extends BaseGameEngine {
       this.p1Avatar.triggerPunch();
       soundEngine.playPunchWhoosh();
       this.p1ActionText = 'Fast Jab!';
-      if (dist < 1.9) {
+      if (dist < 2.4) {
         soundEngine.playPunchHit();
         const dmg = this.p2Guarding ? 2 : 8;
         this.p2Health = Math.max(0, this.p2Health - dmg);
         this.p1Energy = Math.min(100, this.p1Energy + 15);
         this.p2Avatar.triggerHitStun();
-        this.applyKnockback(this.p2Avatar, this.p1Avatar, 0.35);
+        this.applyKnockback(this.p2Avatar, this.p1Avatar, 0.4);
       }
     } else if (type === 'kick') {
       this.p1Avatar.triggerKick();
       soundEngine.playPunchWhoosh();
       this.p1ActionText = 'Heavy Kick!';
-      if (dist < 2.3) {
+      if (dist < 2.8) {
         soundEngine.playKickHit();
         const dmg = this.p2Guarding ? 4 : 16;
         this.p2Health = Math.max(0, this.p2Health - dmg);
@@ -250,7 +250,7 @@ export class WWEFighter3D extends BaseGameEngine {
       soundEngine.playFinisherSlam();
       this.p1ActionText = '⚡ WWE POWER SLAM!';
       this.p1Energy = 0;
-      if (dist < 2.6) {
+      if (dist < 3.2) {
         const dmg = this.p2Guarding ? 10 : 34;
         this.p2Health = Math.max(0, this.p2Health - dmg);
         this.p2Avatar.triggerHitStun();
@@ -272,19 +272,19 @@ export class WWEFighter3D extends BaseGameEngine {
       this.p2Avatar.triggerPunch();
       soundEngine.playPunchWhoosh();
       this.p2ActionText = 'Jab!';
-      if (dist < 1.9) {
+      if (dist < 2.4) {
         soundEngine.playPunchHit();
         const dmg = this.p1Guarding ? 2 : 8;
         this.p1Health = Math.max(0, this.p1Health - dmg);
         this.p2Energy = Math.min(100, this.p2Energy + 15);
         this.p1Avatar.triggerHitStun();
-        this.applyKnockback(this.p1Avatar, this.p2Avatar, 0.35);
+        this.applyKnockback(this.p1Avatar, this.p2Avatar, 0.4);
       }
     } else if (type === 'kick') {
       this.p2Avatar.triggerKick();
       soundEngine.playPunchWhoosh();
       this.p2ActionText = 'Heavy Kick!';
-      if (dist < 2.3) {
+      if (dist < 2.8) {
         soundEngine.playKickHit();
         const dmg = this.p1Guarding ? 4 : 16;
         this.p1Health = Math.max(0, this.p1Health - dmg);
@@ -297,7 +297,7 @@ export class WWEFighter3D extends BaseGameEngine {
       soundEngine.playFinisherSlam();
       this.p2ActionText = '⚡ SUPLEX FINISHER!';
       this.p2Energy = 0;
-      if (dist < 2.6) {
+      if (dist < 3.2) {
         const dmg = this.p1Guarding ? 10 : 34;
         this.p1Health = Math.max(0, this.p1Health - dmg);
         this.p1Avatar.triggerHitStun();
@@ -355,8 +355,11 @@ export class WWEFighter3D extends BaseGameEngine {
     if (this.p1AttackCooldown > 0) this.p1AttackCooldown -= delta;
     if (this.p2AttackCooldown > 0) this.p2AttackCooldown -= delta;
 
-    this.p1Avatar.group.lookAt(this.p2Avatar.group.position.x, 0.8, this.p2Avatar.group.position.z);
-    this.p2Avatar.group.lookAt(this.p1Avatar.group.position.x, 0.8, this.p1Avatar.group.position.z);
+    // Face each other front-to-front (+Z faces opponent)
+    const dx = this.p2Avatar.group.position.x - this.p1Avatar.group.position.x;
+    const dz = this.p2Avatar.group.position.z - this.p1Avatar.group.position.z;
+    this.p1Avatar.group.rotation.y = Math.atan2(dx, dz);
+    this.p2Avatar.group.rotation.y = Math.atan2(-dx, -dz);
 
     this.p1Avatar.update(delta, false, false, false);
     this.p2Avatar.update(delta, false, false, false);
@@ -369,7 +372,7 @@ export class WWEFighter3D extends BaseGameEngine {
   private updateCombatAi(delta: number) {
     const dist = this.p2Avatar.group.position.distanceTo(this.p1Avatar.group.position);
 
-    if (dist > 1.8) {
+    if (dist > 2.0) {
       const dir = new THREE.Vector3().subVectors(this.p1Avatar.group.position, this.p2Avatar.group.position).normalize();
       this.p2Avatar.group.position.addScaledVector(dir, delta * 2.2);
     } else {
