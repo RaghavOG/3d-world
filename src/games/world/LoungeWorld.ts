@@ -223,8 +223,7 @@ export class LoungeWorld {
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
 
-    this.camera.aspect = width / height;
-    this.camera.updateProjectionMatrix();
+    this.onResize();
 
     this.setupCelestialLighting();
     this.chunkManager = new ChunkManager(this.scene);
@@ -1218,7 +1217,14 @@ export class LoungeWorld {
     if (!this.container || !this.renderer) return;
     const width = this.container.clientWidth;
     const height = this.container.clientHeight;
-    this.camera.aspect = width / height;
+    const aspect = width / height;
+    this.camera.aspect = aspect;
+    // On mobile portrait (aspect < 1.0), adjust FOV so horizontal framing is comfortable
+    if (aspect < 1.0) {
+      this.camera.fov = Math.min(84, Math.max(65, 65 / Math.max(0.65, aspect)));
+    } else {
+      this.camera.fov = 65;
+    }
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
   };

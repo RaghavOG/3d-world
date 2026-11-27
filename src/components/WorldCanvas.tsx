@@ -36,7 +36,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const [isAutodrive, setIsAutodrive] = useState(false);
 
   useEffect(() => {
-    setIsMobile('ontouchstart' in window || navigator.maxTouchPoints > 0);
+    const checkMobile = () => {
+      setIsMobile(
+        'ontouchstart' in window ||
+        navigator.maxTouchPoints > 0 ||
+        window.innerWidth < 768
+      );
+    };
+    checkMobile();
+    window.addEventListener('resize', checkMobile);
 
     if (!containerRef.current) return;
     const world = new LoungeWorld();
@@ -107,6 +115,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     return () => {
       clearInterval(interval);
       window.removeEventListener('keydown', handleKeyDown);
+      window.removeEventListener('resize', checkMobile);
       world.destroy();
       worldRef.current = null;
     };
@@ -166,16 +175,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         }}
       />
 
-      {/* Car Driving Prompt (Appears when near the sports car on foot) */}
+      {/* Desktop Car Driving Prompt (Appears centered when near car on foot) */}
       {isNearCar && !isDriving && (
         <div
-          className={`absolute ${
-            nearbyStation ? 'top-44' : 'top-20'
-          } left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-200 transition-all`}
+          className={`hidden sm:flex absolute ${
+            nearbyStation ? 'top-44' : 'top-24'
+          } left-0 right-0 z-30 justify-center p-4 pointer-events-none animate-in fade-in duration-200 transition-all`}
         >
           <button
             onClick={handleToggleCar}
-            className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-black font-black text-sm uppercase tracking-wider shadow-2xl shadow-cyan-500/30 pointer-events-auto hover:brightness-110 active:scale-95 transition-all"
+            className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-black font-black text-sm uppercase tracking-wider shadow-2xl shadow-cyan-500/30 pointer-events-auto hover:brightness-110 active:scale-95 transition-all border border-white/20"
           >
             <Car className="w-5 h-5 fill-current" />
             <span>Enter & Drive Sports Car</span>
@@ -186,15 +195,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
 
       {/* Building Proximity Banner (Appears when close to any Game Building) */}
       {nearbyStation && (
-        <div className="absolute top-20 left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300">
-          <div className="flex flex-col sm:flex-row items-center gap-3 p-4 sm:px-6 sm:py-3.5 rounded-3xl bg-lounge-800/95 backdrop-blur-xl border border-cyan-500/30 shadow-2xl shadow-cyan-500/20 pointer-events-auto">
-            <span className="text-3xl">{nearbyStation.icon}</span>
+        <div className="absolute top-16 sm:top-24 left-2 right-2 sm:left-0 sm:right-0 z-30 flex justify-center p-2 sm:p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300">
+          <div className="flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3 p-3 sm:px-6 sm:py-3.5 rounded-3xl bg-lounge-800/95 backdrop-blur-xl border border-cyan-500/30 shadow-2xl shadow-cyan-500/20 pointer-events-auto max-w-md sm:max-w-none w-full sm:w-auto">
+            <span className="text-2xl sm:text-3xl">{nearbyStation.icon}</span>
 
-            <div className="text-center sm:text-left">
+            <div className="text-center sm:text-left flex-1">
               <div className="flex items-center justify-center sm:justify-start gap-2">
-                <h3 className="font-extrabold text-white text-base">{nearbyStation.title}</h3>
+                <h3 className="font-extrabold text-white text-sm sm:text-base">{nearbyStation.title}</h3>
                 <span
-                  className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase tracking-wider ${
+                  className={`px-2 py-0.5 rounded-full text-[9px] sm:text-[10px] font-bold uppercase tracking-wider ${
                     nearbyStation.status === 'Playable'
                       ? 'bg-emerald-500/20 text-emerald-400 border border-emerald-500/30'
                       : 'bg-amber-500/20 text-amber-400 border border-amber-500/30'
@@ -203,7 +212,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
                   {nearbyStation.status}
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
+              <p className="text-[11px] sm:text-xs text-slate-400 mt-0.5">
                 {nearbyStation.id === 'wwe-fighters'
                   ? 'Step inside the wrestling ring for full 3D combat action.'
                   : nearbyStation.status === 'Playable'
@@ -218,7 +227,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
                   soundEngine.playPlace('X');
                   onLaunchGame(nearbyStation.id);
                 }}
-                className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-rose-500/25 transition-all"
+                className="flex items-center justify-center gap-2 w-full sm:w-auto px-5 py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-rose-500/25 transition-all"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>Enter & Play</span>
@@ -227,7 +236,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
                 </span>
               </button>
             ) : (
-              <div className="px-4 py-2 rounded-xl bg-white/5 text-slate-400 text-xs font-semibold">
+              <div className="px-3 py-1.5 rounded-xl bg-white/5 text-slate-400 text-xs font-semibold text-center w-full sm:w-auto">
                 Coming Next
               </div>
             )}
@@ -237,20 +246,20 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
 
       {/* Interactive NPC Dialogue Speech Bubble (When standing/driving near an NPC) */}
       {!nearbyStation && nearbyNpc && (
-        <div className="absolute top-20 left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300">
-          <div className="flex flex-col sm:flex-row items-center gap-3.5 p-4 sm:px-6 sm:py-3.5 rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-cyan-400/30 shadow-2xl shadow-cyan-500/20 pointer-events-auto max-w-xl">
-            <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center shrink-0">
-              <MessageSquare className="w-5 h-5 text-cyan-400" />
+        <div className="absolute top-16 sm:top-24 left-2 right-2 sm:left-0 sm:right-0 z-30 flex justify-center p-2 sm:p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300">
+          <div className="flex flex-col sm:flex-row items-center gap-2.5 sm:gap-3.5 p-3.5 sm:px-6 sm:py-3.5 rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-cyan-400/30 shadow-2xl shadow-cyan-500/20 pointer-events-auto max-w-xl w-full sm:w-auto">
+            <div className="w-9 h-9 sm:w-10 sm:h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center shrink-0">
+              <MessageSquare className="w-4 h-4 sm:w-5 sm:h-5 text-cyan-400" />
             </div>
 
             <div className="flex-1 text-center sm:text-left">
               <div className="flex items-center justify-center sm:justify-start gap-2">
-                <h3 className="font-extrabold text-white text-sm">{nearbyNpc.name}</h3>
-                <span className="text-[10px] text-cyan-400 font-bold bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-500/20">
+                <h3 className="font-extrabold text-white text-xs sm:text-sm">{nearbyNpc.name}</h3>
+                <span className="text-[9px] sm:text-[10px] text-cyan-400 font-bold bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-500/20">
                   {nearbyNpc.title} • {nearbyNpc.district}
                 </span>
               </div>
-              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+              <p className="text-[11px] sm:text-xs text-slate-300 mt-1 leading-relaxed">
                 &ldquo;{nearbyNpc.dialogue}&rdquo;
               </p>
             </div>
@@ -261,7 +270,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
                   soundEngine.playPlace('X');
                   onLaunchGame(nearbyNpc.actionGameId!);
                 }}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-rose-500/25 transition-all whitespace-nowrap shrink-0"
+                className="flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-rose-500/25 transition-all whitespace-nowrap shrink-0"
               >
                 <Play className="w-4 h-4 fill-current" />
                 <span>{nearbyNpc.actionLabel || 'Enter & Play'}</span>
@@ -274,8 +283,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         </div>
       )}
 
-      {/* Quick Controls: Drive Car, City Map & Audio Buttons */}
-      <div className="absolute top-20 left-4 z-40 flex items-center gap-2.5 pointer-events-auto">
+      {/* Desktop Quick Controls: Drive Car, City Map & Audio Buttons */}
+      <div className="hidden sm:flex absolute top-20 left-4 z-30 items-center gap-2.5 pointer-events-auto">
         <button
           onClick={() => {
             setIsMapOpen(true);
@@ -317,11 +326,149 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         </button>
       </div>
 
-      {/* Mobile Virtual Joystick */}
+      {/* Mobile Compact Header Bar (Non-overlapping icons) */}
+      <div className="sm:hidden absolute top-14 left-2.5 z-30 flex items-center gap-1.5 pointer-events-auto">
+        <button
+          onClick={() => {
+            setIsMapOpen(true);
+            soundEngine.playPlace('O');
+          }}
+          className="p-2 rounded-2xl bg-cyan-500/20 text-cyan-400 border border-cyan-500/40 shadow-lg active:scale-90"
+          title="Open Full City Map"
+        >
+          <Map className="w-4 h-4" />
+        </button>
+
+        <button
+          onClick={() => {
+            const muted = soundEngine.toggleCarMute();
+            setIsCarMuted(muted);
+          }}
+          className="p-2 rounded-2xl bg-slate-800/80 text-slate-300 border border-white/10 shadow-lg active:scale-90"
+          title="Toggle Sound"
+        >
+          {isCarMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
+        </button>
+      </div>
+
+      {/* Mobile Touch Gamepad Controls */}
       {isMobile && (
-        <div className="absolute bottom-24 left-6 z-40 pointer-events-auto">
-          <VirtualJoystick onMove={handleJoystickMove} />
-        </div>
+        <>
+          {/* Left: Virtual Joystick for Steering & Walking */}
+          <div className="absolute bottom-20 left-3 sm:left-6 z-40 pointer-events-auto">
+            <VirtualJoystick onMove={handleJoystickMove} />
+          </div>
+
+          {/* Right: Driving Pedals / Action Gamepad */}
+          <div className="absolute bottom-20 right-3 sm:right-6 z-40 pointer-events-auto">
+            {isDriving ? (
+              <div className="flex flex-col items-end gap-2">
+                {/* Upper Car Action Row */}
+                <div className="flex items-center gap-1.5">
+                  <button
+                    onClick={() => {
+                      if (worldRef.current) {
+                        worldRef.current.isAutodrive = !worldRef.current.isAutodrive;
+                        setIsAutodrive(worldRef.current.isAutodrive);
+                        soundEngine.playPlace(worldRef.current.isAutodrive ? 'O' : 'X');
+                      }
+                    }}
+                    className={`px-2.5 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider shadow-lg active:scale-90 transition-all ${
+                      isAutodrive
+                        ? 'bg-cyan-500 text-black border-cyan-400'
+                        : 'bg-black/70 text-slate-300 border-white/20'
+                    }`}
+                  >
+                    Auto
+                  </button>
+
+                  <button
+                    onClick={() => worldRef.current?.resetCarToRoad()}
+                    className="px-2.5 py-1.5 rounded-xl bg-black/70 text-amber-400 border border-amber-500/30 text-[10px] font-black uppercase tracking-wider shadow-lg active:scale-90"
+                    title="Reset car to road"
+                  >
+                    Reset
+                  </button>
+
+                  <button
+                    onClick={handleToggleCar}
+                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[10px] font-black uppercase tracking-wider shadow-lg active:scale-90"
+                  >
+                    Exit
+                  </button>
+                </div>
+
+                {/* Pedals: Drift, Brake, Gas */}
+                <div className="flex items-end gap-2">
+                  <button
+                    onTouchStart={() => { if (worldRef.current) worldRef.current.keys.handbrake = true; }}
+                    onTouchEnd={() => { if (worldRef.current) worldRef.current.keys.handbrake = false; }}
+                    onMouseDown={() => { if (worldRef.current) worldRef.current.keys.handbrake = true; }}
+                    onMouseUp={() => { if (worldRef.current) worldRef.current.keys.handbrake = false; }}
+                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-500/20 active:bg-amber-500/40 border border-amber-500/40 flex flex-col items-center justify-center text-amber-300 font-bold text-[10px] active:scale-95 shadow-lg select-none"
+                  >
+                    <span>🔥</span>
+                    <span>Drift</span>
+                  </button>
+
+                  <button
+                    onTouchStart={() => { if (worldRef.current) worldRef.current.keys.backward = true; }}
+                    onTouchEnd={() => { if (worldRef.current) worldRef.current.keys.backward = false; }}
+                    onMouseDown={() => { if (worldRef.current) worldRef.current.keys.backward = true; }}
+                    onMouseUp={() => { if (worldRef.current) worldRef.current.keys.backward = false; }}
+                    className="w-13 h-14 px-3 rounded-2xl bg-rose-600/80 active:bg-rose-500 text-white border border-rose-400/50 flex flex-col items-center justify-center font-bold text-xs active:scale-95 shadow-xl select-none"
+                  >
+                    <span>🛑</span>
+                    <span>Brake</span>
+                  </button>
+
+                  <button
+                    onTouchStart={() => { if (worldRef.current) worldRef.current.keys.forward = true; }}
+                    onTouchEnd={() => { if (worldRef.current) worldRef.current.keys.forward = false; }}
+                    onMouseDown={() => { if (worldRef.current) worldRef.current.keys.forward = true; }}
+                    onMouseUp={() => { if (worldRef.current) worldRef.current.keys.forward = false; }}
+                    className="w-15 h-15 sm:w-16 sm:h-16 px-3 rounded-2xl bg-gradient-to-tr from-emerald-600 to-cyan-500 active:brightness-125 text-white border-2 border-white/40 flex flex-col items-center justify-center font-black text-sm active:scale-95 shadow-2xl select-none"
+                  >
+                    <span>⚡</span>
+                    <span>GAS</span>
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <div className="flex flex-col items-end gap-2.5">
+                {/* On-Foot Jump Button */}
+                <button
+                  onTouchStart={() => {
+                    if (worldRef.current) {
+                      worldRef.current.keys.jump = true;
+                      setTimeout(() => { if (worldRef.current) worldRef.current.keys.jump = false; }, 200);
+                    }
+                  }}
+                  onMouseDown={() => {
+                    if (worldRef.current) {
+                      worldRef.current.keys.jump = true;
+                      setTimeout(() => { if (worldRef.current) worldRef.current.keys.jump = false; }, 200);
+                    }
+                  }}
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-cyan-500/80 active:bg-cyan-400 text-black font-black text-xs flex flex-col items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none"
+                >
+                  <span>JUMP</span>
+                </button>
+
+                {/* Mobile Drive Car button (When near car) */}
+                {isNearCar && (
+                  <button
+                    onClick={handleToggleCar}
+                    className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black text-xs uppercase tracking-wider shadow-2xl shadow-cyan-500/50 active:scale-90 border border-white/40 animate-pulse"
+                  >
+                    <Car className="w-4 h-4 fill-current" />
+                    <span>Drive Car</span>
+                  </button>
+                )}
+              </div>
+            )}
+          </div>
+        </>
       )}
 
       {/* Drift Points HUD Banner (Positioned top-center below Autodrive banner so it never obscures Minimap/Speedometer) */}
@@ -350,10 +497,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
       )}
 
       {/* Bottom Navigation Dock */}
-      <div className="absolute bottom-5 left-0 right-0 z-30 flex flex-col items-center gap-2 pointer-events-none px-4">
+      <div className="absolute bottom-2.5 sm:bottom-5 left-0 right-0 z-30 flex flex-col items-center gap-1.5 sm:gap-2 pointer-events-none px-2 sm:px-4">
         {/* Desktop Navigation Helper Hint */}
         {!isMobile && (
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[11px] text-slate-300">
+          <div className="hidden md:flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[11px] text-slate-300">
             {isDriving ? (
               <>
                 <Car className="w-3.5 h-3.5 text-amber-400" />
@@ -369,8 +516,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         )}
 
         {/* Fast Travel Dock */}
-        <div className="flex items-center gap-2 overflow-x-auto max-w-full p-1.5 rounded-2xl bg-lounge-800/85 backdrop-blur-md border border-white/10 shadow-2xl pointer-events-auto scrollbar-none">
-          <div className="flex items-center gap-1.5 px-2.5 text-xs font-bold text-slate-400">
+        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto max-w-full p-1 sm:p-1.5 rounded-2xl bg-lounge-800/85 backdrop-blur-md border border-white/10 shadow-2xl pointer-events-auto scrollbar-none touch-pan-x">
+          <div className="flex items-center gap-1 px-2 text-[11px] sm:text-xs font-bold text-slate-400 shrink-0">
             <Compass className="w-3.5 h-3.5 text-cyan-400" />
             <span className="hidden sm:inline">Fast Travel:</span>
           </div>
@@ -378,7 +525,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
           {/* Scenic Highway cruise jump button */}
           <button
             onClick={handleHighwayTeleport}
-            className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 text-xs font-semibold text-amber-300 hover:text-white transition-all whitespace-nowrap border border-amber-500/30"
+            className="flex items-center gap-1.5 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-amber-500/15 hover:bg-amber-500/25 active:scale-95 text-[11px] sm:text-xs font-semibold text-amber-300 hover:text-white transition-all whitespace-nowrap border border-amber-500/30 shrink-0"
             title="Fast Travel to Scenic Grand Highway for long high-speed drives"
           >
             <span>🛣️🏎️</span>
@@ -396,7 +543,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             <button
               key={item.id}
               onClick={() => handleTeleport(item.id as GameId)}
-              className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 text-xs font-medium text-slate-300 hover:text-white transition-all whitespace-nowrap border border-white/5"
+              className="flex items-center gap-1 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-xl bg-white/5 hover:bg-white/10 active:scale-95 text-[11px] sm:text-xs font-medium text-slate-300 hover:text-white transition-all whitespace-nowrap border border-white/5 shrink-0"
             >
               <span>{item.icon}</span>
               <span>{item.name}</span>

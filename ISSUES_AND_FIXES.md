@@ -4,7 +4,7 @@ This document tracks all identified issues, bug fixes, visual upgrades, and arch
 
 ---
 
-## 🎯 Active Sprint Status: Phase 13 (Autonomous Road Navigation & District Architecture)
+## 🎯 Active Sprint Status: Phase 14 (Mobile HUD Architecture & Responsive Touch Gamepad)
 
 - [x] **Issue 1: Inverted Arrow Steering (Left $\leftrightarrow$ Right Swapped)**
   - *Symptom:* Pressing the Left Arrow key turned the sports car right, and Right Arrow turned it left.
@@ -53,8 +53,17 @@ This document tracks all identified issues, bug fixes, visual upgrades, and arch
 
 - [x] **Issue 9: Updating Phase & Decision Files**
   - *Symptom:* `phases/` and `decisions/` folders stopped at Phase 12 / Decision 12.
-  - *Fix:* Created `decisions/13-decision.md` and `phases/13-phase.md` documenting the open-world district redistribution, architectural overhaul, and road-aware autonomous autodrive engine.
+  - *Fix:* Created `decisions/13-decision.md`, `decisions/14-decision.md`, `phases/13-phase.md`, and `phases/14-phase.md` documenting all milestones, spatial distributions, and responsive mobile architecture.
 
 - [x] **Issue 10: Git Commit & Remote Repository Sync**
   - *Symptom:* Code changes uncommitted to git repository.
   - *Fix:* Staged and committed all verified improvements with descriptive commit messages (strictly observing the policy to never mention external reference repo names) and pushed to remote `origin/main`.
+
+- [x] **Issue 11: Mobile Layout Overlaps, Portrait Camera Clipping & Missing Touch Gamepad**
+  - *Symptom:* On mobile screens ($360\text{px} - 420\text{px}$), top header navbar, quick controls, and minimap collided. The "Enter & Drive Sports Car" banner sat right on top of other buttons. Players had no on-screen touch pedals/controls, and the portrait camera FOV cropped the view.
+  - *Fix:*
+    1. **De-Cluttered Top Header:** In `Navbar.tsx` and `WorldCanvas.tsx`, replaced wide text buttons with compact icon-only toolbars (`Map` and `Sound`) docked at `top-14 left-2.5`, keeping top telemetry completely clear of the minimap and clock.
+    2. **Lower Thumb Action Button:** Relocated the mobile "Drive Car" action button to the bottom-right action zone (`bottom-20 right-4`), completely eliminating the top header overlap shown in the screenshot.
+    3. **Complete On-Screen Touch Gamepad:** Upgraded `VirtualJoystick.tsx` to Pointer Events. Added a dedicated mobile driving console with `GAS` pedal, `Brake/Reverse` pedal, `Drift` handbrake, and utility toggles (`Auto`, `Reset`, `Exit`), plus on-foot `JUMP` button.
+    4. **Dynamic Portrait Aspect Ratio FOV Compensation:** Updated `onResize` in `LoungeWorld.ts` to dynamically scale vertical FOV up to $84^\circ$ when aspect ratio $< 1.0$, preventing character model clipping and framing the world naturally in portrait orientation.
+    5. **Scalable Percentage Minimap:** Switched `CityMinimap.tsx` to percentage-based coordinates ($0\text{–}100\%$) across the $220\text{m}$ city district grid, sizing radar to `92px` on mobile and `120px` on desktop.

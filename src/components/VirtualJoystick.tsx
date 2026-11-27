@@ -10,40 +10,29 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
   const [active, setActive] = useState(false);
   const [knobPos, setKnobPos] = useState({ x: 0, y: 0 });
   const baseRef = useRef<HTMLDivElement>(null);
-  const touchIdRef = useRef<number | null>(null);
+  const pointerIdRef = useRef<number | null>(null);
 
-  const maxRadius = 40; // Max pixels joystick knob can travel
+  const maxRadius = 38; // Max pixels joystick knob can travel
 
-  const handleTouchStart = (e: React.TouchEvent) => {
-    if (touchIdRef.current !== null) return;
-    const touch = e.changedTouches[0];
-    touchIdRef.current = touch.identifier;
+  const handlePointerDown = (e: React.PointerEvent) => {
+    if (pointerIdRef.current !== null) return;
+    pointerIdRef.current = e.pointerId;
+    (e.target as HTMLElement).setPointerCapture?.(e.pointerId);
     setActive(true);
-    updateKnob(touch.clientX, touch.clientY);
+    updateKnob(e.clientX, e.clientY);
   };
 
-  const handleTouchMove = (e: React.TouchEvent) => {
-    if (touchIdRef.current === null) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      const touch = e.changedTouches[i];
-      if (touch.identifier === touchIdRef.current) {
-        updateKnob(touch.clientX, touch.clientY);
-        break;
-      }
-    }
+  const handlePointerMove = (e: React.PointerEvent) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    updateKnob(e.clientX, e.clientY);
   };
 
-  const handleTouchEnd = (e: React.TouchEvent) => {
-    if (touchIdRef.current === null) return;
-    for (let i = 0; i < e.changedTouches.length; i++) {
-      if (e.changedTouches[i].identifier === touchIdRef.current) {
-        touchIdRef.current = null;
-        setActive(false);
-        setKnobPos({ x: 0, y: 0 });
-        onMove({ x: 0, y: 0 });
-        break;
-      }
-    }
+  const handlePointerUp = (e: React.PointerEvent) => {
+    if (pointerIdRef.current !== e.pointerId) return;
+    pointerIdRef.current = null;
+    setActive(false);
+    setKnobPos({ x: 0, y: 0 });
+    onMove({ x: 0, y: 0 });
   };
 
   const updateKnob = (clientX: number, clientY: number) => {
@@ -71,27 +60,27 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
   return (
     <div
       ref={baseRef}
-      onTouchStart={handleTouchStart}
-      onTouchMove={handleTouchMove}
-      onTouchEnd={handleTouchEnd}
-      onTouchCancel={handleTouchEnd}
-      className="relative w-28 h-28 rounded-full bg-white/10 backdrop-blur-md border border-white/20 shadow-2xl flex items-center justify-center touch-none select-none active:bg-white/15 transition-colors"
+      onPointerDown={handlePointerDown}
+      onPointerMove={handlePointerMove}
+      onPointerUp={handlePointerUp}
+      onPointerCancel={handlePointerUp}
+      className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white/10 backdrop-blur-md border border-white/20 shadow-2xl flex items-center justify-center touch-none select-none active:bg-white/15 transition-colors pointer-events-auto"
     >
       {/* Outer guiding ring */}
-      <div className="w-20 h-20 rounded-full border border-white/10" />
+      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-white/10" />
 
       {/* Dynamic Thumb Knob */}
       <div
         style={{
           transform: `translate(${knobPos.x}px, ${knobPos.y}px)`,
         }}
-        className={`w-12 h-12 rounded-full shadow-lg transition-transform duration-75 flex items-center justify-center ${
+        className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full shadow-lg transition-transform duration-75 flex items-center justify-center ${
           active
-            ? 'bg-gradient-to-tr from-cyan-500 to-emerald-400 scale-105'
+            ? 'bg-gradient-to-tr from-cyan-400 to-emerald-400 scale-105 shadow-cyan-500/50'
             : 'bg-white/30'
         }`}
       >
-        <div className="w-3 h-3 rounded-full bg-white/80" />
+        <div className="w-2.5 h-2.5 sm:w-3 sm:h-3 rounded-full bg-white/80" />
       </div>
     </div>
   );

@@ -34,46 +34,45 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   const isSunset = timeOfDay >= 17.2 && timeOfDay <= 19.3;
   const timePhaseLabel = isSunset ? 'Sunset' : isNight ? 'Night' : 'Daylight';
 
-  // Minimap coordinate mapping (-45 to +45 in world space maps to 0 to 120 px)
-  const mapSize = 120;
-  const scale = mapSize / 90; // 90 meters across
-  const mapCenterX = mapSize / 2;
-  const mapCenterY = mapSize / 2;
+  // Responsive percentage-based coordinate remapping across the 220m city district grid
+  const worldSpan = 220; // -110m to +110m visible on radar
+  const toPercentX = (x: number) => Math.max(8, Math.min(92, (x / worldSpan + 0.5) * 100));
+  const toPercentZ = (z: number) => Math.max(8, Math.min(92, (z / worldSpan + 0.5) * 100));
 
-  const playerMapX = Math.max(8, Math.min(mapSize - 8, mapCenterX + playerPos.x * scale));
-  const playerMapY = Math.max(8, Math.min(mapSize - 8, mapCenterY + playerPos.z * scale));
+  const playerPctX = toPercentX(playerPos.x);
+  const playerPctZ = toPercentZ(playerPos.z);
 
   const buildings = [
-    { x: 0, z: -26, icon: '🥊', color: '#f43f5e' }, // WWE
-    { x: -20, z: -6, icon: '❌', color: '#00f0ff' }, // Arcade
-    { x: -20, z: 10, icon: '🔴', color: '#f43f5e' }, // Connect 4
-    { x: -20, z: 26, icon: '♟️', color: '#f59e0b' }, // Chess
-    { x: 20, z: -6, icon: '🧱', color: '#10b981' }, // Stacker
-    { x: 20, z: 10, icon: '🏒', color: '#38bdf8' }, // Hockey
-    { x: 20, z: 26, icon: '🎳', color: '#a855f7' }, // Bowling
-    { x: 0, z: 36, icon: '🎱', color: '#059669' }, // Pool
+    { x: 0, z: -85, icon: '🥊', color: '#f43f5e', title: 'WWE' },
+    { x: -75, z: -35, icon: '❌', color: '#00f0ff', title: 'Arcade' },
+    { x: 75, z: -35, icon: '🔴', color: '#f43f5e', title: 'Connect 4' },
+    { x: -75, z: 45, icon: '♟️', color: '#f59e0b', title: 'Chess' },
+    { x: -35, z: -80, icon: '🧱', color: '#10b981', title: 'Stacker' },
+    { x: 35, z: -80, icon: '🏒', color: '#38bdf8', title: 'Hockey' },
+    { x: 75, z: 45, icon: '🎳', color: '#a855f7', title: 'Bowling' },
+    { x: 0, z: -125, icon: '🎱', color: '#059669', title: 'Billiards' },
   ];
 
   const kmh = Math.round(Math.abs(speed) * 3.6);
 
   return (
-    <div className="fixed top-16 right-4 z-40 flex flex-col items-end gap-2 pointer-events-none select-none">
+    <div className="fixed top-14 right-2 sm:top-16 sm:right-4 z-30 flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-none select-none">
       {/* Day / Night Clock Widget */}
-      <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-lounge-800/90 backdrop-blur-md border border-white/10 shadow-xl pointer-events-auto">
+      <div className="flex items-center gap-1.5 sm:gap-2 px-2 py-1 sm:px-3 sm:py-1.5 rounded-2xl bg-lounge-800/90 backdrop-blur-md border border-white/10 shadow-xl pointer-events-auto">
         <button
           onClick={onToggleDayNight}
           title="Toggle Day / Night"
-          className={`p-1.5 rounded-xl transition-all active:scale-90 ${
+          className={`p-1 sm:p-1.5 rounded-xl transition-all active:scale-90 ${
             isNight ? 'bg-indigo-500/20 text-indigo-400' : 'bg-amber-500/20 text-amber-400'
           }`}
         >
-          {isNight ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
+          {isNight ? <Moon className="w-3.5 h-3.5 sm:w-4 sm:h-4" /> : <Sun className="w-3.5 h-3.5 sm:w-4 sm:h-4" />}
         </button>
         <div className="flex flex-col">
-          <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">
+          <span className="text-[9px] sm:text-[10px] text-amber-400 font-bold uppercase tracking-wider">
             {timePhaseLabel}
           </span>
-          <span className="text-xs font-mono font-bold text-white tracking-wide">
+          <span className="text-[10px] sm:text-xs font-mono font-bold text-white tracking-wide">
             {timeString}
           </span>
         </div>
@@ -123,57 +122,53 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
       <div
         onClick={onOpenMap}
         title="Click to Open Full City Map [M]"
-        className="relative w-[120px] h-[120px] rounded-full bg-lounge-800/90 backdrop-blur-md border-2 border-white/15 shadow-2xl overflow-hidden pointer-events-auto cursor-pointer hover:border-cyan-400/70 hover:scale-105 active:scale-95 transition-all group"
+        className="relative w-[92px] h-[92px] sm:w-[120px] sm:h-[120px] rounded-full bg-lounge-800/90 backdrop-blur-md border-2 border-white/15 shadow-2xl overflow-hidden pointer-events-auto cursor-pointer hover:border-cyan-400/70 hover:scale-105 active:scale-95 transition-all group"
       >
         {/* Radar Crosshairs */}
         <div className="absolute inset-0 flex items-center justify-center pointer-events-none">
           <div className="w-full h-[1px] bg-white/5" />
           <div className="h-full w-[1px] bg-white/5 absolute" />
-          <div className="w-20 h-20 rounded-full border border-white/5 absolute" />
+          <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-white/5 absolute" />
         </div>
 
         {/* Road representations on radar */}
         {/* Main Avenue */}
-        <div className="absolute left-[54px] top-0 bottom-0 w-[12px] bg-slate-700/40 pointer-events-none" />
+        <div className="absolute left-[45%] top-0 bottom-0 w-[10%] bg-slate-700/40 pointer-events-none" />
         {/* Cross Avenue */}
-        <div className="absolute top-[54px] left-0 right-0 h-[12px] bg-slate-700/40 pointer-events-none" />
+        <div className="absolute top-[45%] left-0 right-0 h-[10%] bg-slate-700/40 pointer-events-none" />
 
         {/* Building Pins */}
-        {buildings.map((b, i) => {
-          const bx = mapCenterX + b.x * scale;
-          const by = mapCenterY + b.z * scale;
-          return (
-            <div
-              key={i}
-              style={{ left: `${bx}px`, top: `${by}px` }}
-              className="absolute -translate-x-1/2 -translate-y-1/2 text-[10px] transform drop-shadow pointer-events-none"
-            >
-              {b.icon}
-            </div>
-          );
-        })}
+        {buildings.map((b, i) => (
+          <div
+            key={i}
+            style={{ left: `${toPercentX(b.x)}%`, top: `${toPercentZ(b.z)}%` }}
+            className="absolute -translate-x-1/2 -translate-y-1/2 text-[9px] sm:text-[10px] transform drop-shadow pointer-events-none"
+          >
+            {b.icon}
+          </div>
+        ))}
 
         {/* Player Indicator (Red/Cyan Arrow facing direction) */}
         <div
           style={{
-            left: `${playerMapX}px`,
-            top: `${playerMapY}px`,
+            left: `${playerPctX}%`,
+            top: `${playerPctZ}%`,
             transform: `translate(-50%, -50%) rotate(${playerYaw}rad)`,
           }}
           className="absolute w-3 h-3 flex items-center justify-center pointer-events-none"
         >
-          <div className="w-2.5 h-2.5 bg-cyan-400 rounded-full shadow-lg shadow-cyan-400/80 border border-white" />
+          <div className="w-2 sm:w-2.5 h-2 sm:h-2.5 bg-cyan-400 rounded-full shadow-lg shadow-cyan-400/80 border border-white" />
         </div>
 
         {/* Compass Cardinal 'N' */}
-        <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[9px] font-black text-cyan-400 font-mono pointer-events-none">
+        <span className="absolute top-1 left-1/2 -translate-x-1/2 text-[8px] sm:text-[9px] font-black text-cyan-400 font-mono pointer-events-none">
           N
         </span>
 
         {/* Hover Hint Overlay */}
         <div className="absolute inset-0 bg-cyan-500/20 backdrop-blur-[2px] opacity-0 group-hover:opacity-100 flex items-center justify-center transition-opacity pointer-events-none">
-          <span className="text-[10px] font-black text-white bg-black/70 px-2 py-0.5 rounded-full uppercase tracking-wider border border-cyan-400/50">
-            Map [M]
+          <span className="text-[9px] sm:text-[10px] font-black text-white bg-black/70 px-1.5 py-0.5 rounded-full uppercase tracking-wider border border-cyan-400/50">
+            Map
           </span>
         </div>
       </div>
