@@ -2,11 +2,14 @@ import * as THREE from 'three';
 
 export class VoxelVehicle {
   public group: THREE.Group;
+  public proceduralBody: THREE.Group;
   public chassis: THREE.Mesh;
   public wheels: THREE.Mesh[] = [];
   public frontWheelsGroup: THREE.Group[] = [];
+  public wheelMounts: THREE.Group[] = [];
   public leftHeadlightSpot!: THREE.SpotLight;
   public rightHeadlightSpot!: THREE.SpotLight;
+  public customModel: THREE.Group | null = null;
 
   // Physics tuning
   public speed = 0;
@@ -21,6 +24,8 @@ export class VoxelVehicle {
 
   constructor(color: number = 0x00f0ff) {
     this.group = new THREE.Group();
+    this.proceduralBody = new THREE.Group();
+    this.group.add(this.proceduralBody);
 
     // 1. Sleek Sportscar Body
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -40,18 +45,18 @@ export class VoxelVehicle {
     this.chassis.position.y = 0.55;
     this.chassis.castShadow = true;
     this.chassis.receiveShadow = true;
-    this.group.add(this.chassis);
+    this.proceduralBody.add(this.chassis);
 
     // Aerodynamic Hood
     const hood = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.18, 1.8), bodyMat);
     hood.position.set(0, 0.76, 1.1);
-    this.group.add(hood);
+    this.proceduralBody.add(hood);
 
     // Open Top Cockpit (Recessed interior so avatar sits inside cleanly)
     const interiorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
     const cockpitFloor = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 1.8), interiorMat);
     cockpitFloor.position.set(0, 0.6, -0.4);
-    this.group.add(cockpitFloor);
+    this.proceduralBody.add(cockpitFloor);
 
     // Windshield frame & tinted glass
     const glassMat = new THREE.MeshStandardMaterial({
@@ -64,7 +69,7 @@ export class VoxelVehicle {
     const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.55, 0.1), glassMat);
     windshield.position.set(0, 1.05, 0.45);
     windshield.rotation.x = -0.35;
-    this.group.add(windshield);
+    this.proceduralBody.add(windshield);
 
     // Cyber Rear Spoiler
     const spoilerStrut1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.1), darkAccentMat);
@@ -74,7 +79,7 @@ export class VoxelVehicle {
 
     const spoilerWing = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.45), darkAccentMat);
     spoilerWing.position.set(0, 1.25, -2.1);
-    this.group.add(spoilerStrut1, spoilerStrut2, spoilerWing);
+    this.proceduralBody.add(spoilerStrut1, spoilerStrut2, spoilerWing);
 
     // Dual Exhaust Pipes
     const exhaustMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.9 });
@@ -85,7 +90,7 @@ export class VoxelVehicle {
     const pipe2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 12), exhaustMat);
     pipe2.rotation.x = Math.PI / 2;
     pipe2.position.set(0.5, 0.4, -2.35);
-    this.group.add(pipe1, pipe2);
+    this.proceduralBody.add(pipe1, pipe2);
 
     // Headlight Meshes & Real Three.js Spotlights casting light on the road ahead!
     const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
@@ -94,7 +99,7 @@ export class VoxelVehicle {
 
     const rightHead = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.05), headMat);
     rightHead.position.set(0.75, 0.65, 2.31);
-    this.group.add(leftHead, rightHead);
+    this.proceduralBody.add(leftHead, rightHead);
 
     // Spotlight Beams
     this.leftHeadlightSpot = new THREE.SpotLight(0xffffff, 4, 35, Math.PI / 6, 0.4);
@@ -115,7 +120,7 @@ export class VoxelVehicle {
     const tailMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
     const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.05), tailMat);
     tailBar.position.set(0, 0.65, -2.31);
-    this.group.add(tailBar);
+    this.proceduralBody.add(tailBar);
 
     // Wheels with Hubcaps
     const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.38, 20);
@@ -143,12 +148,37 @@ export class VoxelVehicle {
       wheelMount.add(hubMesh);
 
       this.group.add(wheelMount);
+      this.wheelMounts.push(wheelMount);
       this.wheels.push(wheelMesh);
 
       if (pos.isFront) {
         this.frontWheelsGroup.push(wheelMount);
       }
     });
+  }
+
+  /**
+   * Mount a realistic Kenney GLB vehicle model onto this physics controller
+   */
+  public setCustomModel(model: THREE.Group) {
+    if (this.customModel) {
+      this.group.remove(this.customModel);
+    }
+
+    this.customModel = model;
+
+    // Hide procedural body meshes & wheels so they don't clip with the realistic GLB
+    this.proceduralBody.visible = false;
+    this.wheelMounts.forEach((wm) => {
+      wm.visible = false;
+    });
+
+    // Scale and orient the Kenney car model (Kenney vehicles point -Z, so rotate to face +Z)
+    this.customModel.scale.set(1.4, 1.4, 1.4);
+    this.customModel.rotation.y = Math.PI;
+    this.customModel.position.set(0, 0, 0);
+
+    this.group.add(this.customModel);
   }
 
   public update(delta: number, throttle: number, steer: number, handbrake: boolean) {
@@ -185,7 +215,7 @@ export class VoxelVehicle {
       this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, 0, delta * 8.0);
     }
 
-    // Turn front wheels visually
+    // Turn front wheels visually if visible
     this.frontWheelsGroup.forEach((fg) => {
       fg.rotation.y = this.steerAngle;
     });
@@ -209,9 +239,16 @@ export class VoxelVehicle {
       });
 
       // Subtle chassis roll during turns
-      this.chassis.rotation.z = -this.steerAngle * (this.speed / this.maxSpeed) * 0.14;
+      const roll = -this.steerAngle * (this.speed / this.maxSpeed) * 0.14;
+      this.chassis.rotation.z = roll;
+      if (this.customModel) {
+        this.customModel.rotation.z = roll;
+      }
     } else {
       this.chassis.rotation.z = 0;
+      if (this.customModel) {
+        this.customModel.rotation.z = 0;
+      }
     }
   }
 }

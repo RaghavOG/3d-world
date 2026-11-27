@@ -3,7 +3,7 @@ import { GameId } from '@/lib/types';
 import { soundEngine } from '@/lib/soundEngine';
 import { VoxelAvatar } from './VoxelAvatar';
 import { VoxelVehicle } from './VoxelVehicle';
-import { AssetLoader } from './AssetLoader';
+import { AssetLoader, ASSET_KEYS } from './AssetLoader';
 import { ChunkManager } from './ChunkManager';
 
 export interface StationData {
@@ -89,7 +89,7 @@ export class LoungeWorld {
 
   constructor() {
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(65, 1, 0.1, 450);
+    this.camera = new THREE.PerspectiveCamera(65, 1, 0.1, 700);
     this.clock = new THREE.Clock();
     this.initStationDefinitions();
   }
@@ -209,18 +209,19 @@ export class LoungeWorld {
   private async loadRealisticGlbAssets() {
     const loader = AssetLoader.getInstance();
     try {
-      // 1. Load realistic Kenney sports car model into player car
-      const carGlb = await loader.loadGLB('/assets/vehicles/sedan-sports.glb', 'sports-car');
-      carGlb.scale.set(1.5, 1.5, 1.5);
-      carGlb.position.set(0, 0, 0);
-      carGlb.rotation.y = Math.PI; // Face forward
-      this.playerCar.group.add(carGlb);
+      // 1. Preload all Kenney asset packs in parallel
+      await loader.preloadAll();
 
-      // Hide primitive chassis when GLB is mounted
-      this.playerCar.chassis.visible = false;
-    } catch {
-      // Fallback cleanly to procedural chassis if network delay occurs
-      this.playerCar.chassis.visible = true;
+      // 2. Mount authentic Kenney sports car model onto player vehicle
+      const carGlb = loader.cloneModel(ASSET_KEYS.SEDAN_SPORTS);
+      if (carGlb) {
+        this.playerCar.setCustomModel(carGlb);
+      }
+
+      // 3. Refresh world chunks so realistic Kenney GLBs instantly populate buildings, trees, and streetlamps
+      this.chunkManager.refreshChunksWithAssets();
+    } catch (err) {
+      console.warn('Asset preloading note:', err);
     }
   }
 
@@ -233,8 +234,8 @@ export class LoungeWorld {
     this.sunLight.shadow.mapSize.width = 2048;
     this.sunLight.shadow.mapSize.height = 2048;
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 300;
-    const d = 55;
+    this.sunLight.shadow.camera.far = 400;
+    const d = 65;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -255,16 +256,30 @@ export class LoungeWorld {
     const starGeo = new THREE.BufferGeometry();
     const starPositions = new Float32Array(starCount * 3);
     for (let i = 0; i < starCount * 3; i += 3) {
-      starPositions[i] = (Math.random() - 0.5) * 400;
+      starPositions[i] = (Math.random() - 0.5) * 500;
       starPositions[i + 1] = 45 + Math.random() * 140;
-      starPositions[i + 2] = (Math.random() - 0.5) * 400;
+      starPositions[i + 2] = (Math.random() - 0.5) * 500;
     }
     starGeo.setAttribute('position', new THREE.BufferAttribute(starPositions, 3));
     const starMat = new THREE.PointsMaterial({ color: 0xffffff, size: 1.3, transparent: true });
     this.starField = new THREE.Points(starGeo, starMat);
     this.scene.add(this.starField);
 
-    this.scene.fog = new THREE.FogExp2(0x38bdf8, 0.005);
+    // Vast endless base foundation plane (1600m x 1600m)
+    const groundGeo = new THREE.PlaneGeometry(1600, 1600);
+    const groundMat = new THREE.MeshStandardMaterial({
+      color: 0x0a1122,
+      roughness: 0.9,
+      metalness: 0.1,
+    });
+    const endlessFloor = new THREE.Mesh(groundGeo, groundMat);
+    endlessFloor.rotation.x = -Math.PI / 2;
+    endlessFloor.position.y = -0.02;
+    endlessFloor.receiveShadow = true;
+    this.scene.add(endlessFloor);
+
+    // Smooth linear atmospheric fog: chunks at 260m-480m smoothly dissolve into horizon sky
+    this.scene.fog = new THREE.Fog(0x38bdf8, 260, 480);
   }
 
   private buildVoxelClouds() {
@@ -315,15 +330,19 @@ export class LoungeWorld {
       this.timeOfDay = (this.timeOfDay + delta * this.daySpeed) % 24;
     }
 
+    const currentZ = this.isDriving ? this.playerCar.group.position.z : this.playerPosition.z;
+
     const angle = ((this.timeOfDay - 6) / 24) * Math.PI * 2;
-    const distance = 160;
+    const distance = 180;
 
     const sunX = Math.cos(angle) * distance;
     const sunY = Math.sin(angle) * distance;
-    this.sunMesh.position.set(sunX, sunY, -25);
+    this.sunMesh.position.set(sunX, sunY, currentZ - 25);
     this.sunLight.position.copy(this.sunMesh.position);
+    this.sunLight.target.position.set(0, 0, currentZ);
+    this.sunLight.target.updateMatrixWorld();
 
-    this.moonMesh.position.set(-sunX, -sunY, -25);
+    this.moonMesh.position.set(-sunX, -sunY, currentZ - 25);
 
     const isNight = this.timeOfDay < 5.5 || this.timeOfDay > 19.0;
     const isSunset = this.timeOfDay >= 17.5 && this.timeOfDay <= 19.5;
@@ -333,7 +352,9 @@ export class LoungeWorld {
       this.scene.background = new THREE.Color(0x060913);
       if (this.scene.fog) {
         this.scene.fog.color.set(0x060913);
-        (this.scene.fog as THREE.FogExp2).density = 0.008;
+        const f = this.scene.fog as THREE.Fog;
+        f.near = 240;
+        f.far = 460;
       }
       this.ambientLight.color.set(0x1e293b);
       this.ambientLight.intensity = 0.65;
@@ -347,7 +368,9 @@ export class LoungeWorld {
       this.scene.background = new THREE.Color(0xf97316);
       if (this.scene.fog) {
         this.scene.fog.color.set(0xc2410c);
-        (this.scene.fog as THREE.FogExp2).density = 0.007;
+        const f = this.scene.fog as THREE.Fog;
+        f.near = 250;
+        f.far = 480;
       }
       this.ambientLight.color.set(0xfb923c);
       this.ambientLight.intensity = 1.1;
@@ -358,7 +381,9 @@ export class LoungeWorld {
       this.scene.background = new THREE.Color(0x38bdf8);
       if (this.scene.fog) {
         this.scene.fog.color.set(0x7dd3fc);
-        (this.scene.fog as THREE.FogExp2).density = 0.005;
+        const f = this.scene.fog as THREE.Fog;
+        f.near = 270;
+        f.far = 500;
       }
       this.ambientLight.color.set(0xffffff);
       this.ambientLight.intensity = 1.4;
@@ -633,9 +658,15 @@ export class LoungeWorld {
 
     this.updateDayNightCycle(delta);
 
-    this.clouds.forEach((c) => {
-      c.position.x += delta * 1.2;
-      if (c.position.x > 80) c.position.x = -80;
+    const currentZ = this.isDriving ? this.playerCar.group.position.z : this.playerPosition.z;
+
+    this.clouds.forEach((c, idx) => {
+      c.position.x += delta * 1.5;
+      if (c.position.x > 140) c.position.x = -140;
+      // Drift clouds with player Z coordinate so skies are always populated
+      if (Math.abs(c.position.z - currentZ) > 160) {
+        c.position.z = currentZ + ((idx % 4) - 1.5) * 45;
+      }
     });
 
     if (this.isDriving) {
