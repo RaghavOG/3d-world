@@ -16,37 +16,30 @@ export interface CombatStatus {
 }
 
 export class WWEFighter3D extends BaseGameEngine {
-  // Fighters
   public p1Avatar!: VoxelAvatar;
   public p2Avatar!: VoxelAvatar;
 
   // Combat Stats
   public p1Health = 100;
   public p2Health = 100;
-  public p1Energy = 0; // 0 - 100 for Finisher
+  public p1Energy = 0;
   public p2Energy = 0;
   public winner: 'Player 1' | 'Player 2' | null = null;
   public isMatchOver = false;
 
-  // States
   public p1Guarding = false;
   public p2Guarding = false;
-  private p1Knockback = new THREE.Vector3();
-  private p2Knockback = new THREE.Vector3();
   private p1ActionText = 'Ready';
   private p2ActionText = 'Ready';
 
-  // Combat cooldowns
+  // Cooldowns
   private p1AttackCooldown = 0;
   private p2AttackCooldown = 0;
 
-  // Mode
   public mode: GameMode = 'vs-ai';
   public onCombatUpdate?: (status: CombatStatus) => void;
 
-  // Ring Ropes & Visuals
   private ringRopes: THREE.Line[] = [];
-  private hitParticles: THREE.Points | null = null;
 
   constructor() {
     super();
@@ -64,7 +57,7 @@ export class WWEFighter3D extends BaseGameEngine {
   }
 
   private buildWrestlingRing() {
-    // 1. Elevated Canvas Mat (8x8)
+    // Canvas Mat
     const matGeo = new THREE.BoxGeometry(8, 0.8, 8);
     const matMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
@@ -76,7 +69,7 @@ export class WWEFighter3D extends BaseGameEngine {
     matMesh.receiveShadow = true;
     this.scene.add(matMesh);
 
-    // Center WWE Ring Logo Decal
+    // Center Decal
     const ringCircleGeo = new THREE.RingGeometry(1.4, 1.6, 32);
     const ringCircleMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide });
     const ringCircle = new THREE.Mesh(ringCircleGeo, ringCircleMat);
@@ -84,7 +77,7 @@ export class WWEFighter3D extends BaseGameEngine {
     ringCircle.position.y = 0.81;
     this.scene.add(ringCircle);
 
-    // 2. Corner Ring Posts
+    // Posts & Turnbuckles
     const postGeo = new THREE.CylinderGeometry(0.12, 0.12, 2.8, 16);
     const postMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8 });
 
@@ -101,7 +94,6 @@ export class WWEFighter3D extends BaseGameEngine {
       post.castShadow = true;
       this.scene.add(post);
 
-      // Turnbuckle cushion
       const padGeo = new THREE.BoxGeometry(0.35, 0.4, 0.35);
       const padMat = new THREE.MeshStandardMaterial({
         color: idx % 2 === 0 ? 0x00f0ff : 0xf43f5e,
@@ -112,7 +104,7 @@ export class WWEFighter3D extends BaseGameEngine {
       this.scene.add(pad);
     });
 
-    // 3. Elastic Ring Ropes (3 levels)
+    // 3 Levels of Elastic Ropes
     const ropeHeights = [1.2, 1.7, 2.2];
     ropeHeights.forEach((rh, rIdx) => {
       const ropePoints = [
@@ -137,9 +129,10 @@ export class WWEFighter3D extends BaseGameEngine {
     // Player 1 (Blue Champion)
     this.p1Avatar = new VoxelAvatar({
       skinColor: 0xffdbac,
-      shirtColor: 0x00f0ff, // Blue trunks
+      hoodieColor: 0x00f0ff,
       pantsColor: 0x0284c7,
       hairColor: 0x1e293b,
+      headphoneColor: 0x00f0ff,
     });
     this.p1Avatar.group.position.set(-2, 0.8, 0);
     this.p1Avatar.group.rotation.y = Math.PI / 2;
@@ -148,9 +141,10 @@ export class WWEFighter3D extends BaseGameEngine {
     // Player 2 (Red Challenger / AI)
     this.p2Avatar = new VoxelAvatar({
       skinColor: 0xfcd34d,
-      shirtColor: 0xf43f5e, // Crimson trunks
+      hoodieColor: 0xf43f5e,
       pantsColor: 0x991b1b,
       hairColor: 0x451a03,
+      headphoneColor: 0xfbbf24,
     });
     this.p2Avatar.group.position.set(2, 0.8, 0);
     this.p2Avatar.group.rotation.y = -Math.PI / 2;
@@ -165,13 +159,14 @@ export class WWEFighter3D extends BaseGameEngine {
   private handleKeyDown = (e: KeyboardEvent) => {
     if (this.isMatchOver) return;
 
-    // Player 1 Controls: J (Punch), K (Kick), L (Guard), Space (Finisher)
+    // Player 1 Actions
     if (e.code === 'KeyJ') {
       this.triggerP1Attack('punch');
     } else if (e.code === 'KeyK') {
       this.triggerP1Attack('kick');
     } else if (e.code === 'KeyL') {
       this.p1Guarding = true;
+      this.p1Avatar.setGuarding(true);
       this.p1ActionText = 'Shielding';
       this.notifyStatus();
     } else if (e.code === 'Space') {
@@ -180,18 +175,19 @@ export class WWEFighter3D extends BaseGameEngine {
       }
     }
 
-    // P1 Locomotion
+    // P1 Movement
     if (e.code === 'KeyA') this.moveFighter(this.p1Avatar, -0.4, 0);
     if (e.code === 'KeyD') this.moveFighter(this.p1Avatar, 0.4, 0);
     if (e.code === 'KeyW') this.moveFighter(this.p1Avatar, 0, -0.4);
     if (e.code === 'KeyS') this.moveFighter(this.p1Avatar, 0, 0.4);
 
-    // Player 2 Controls (when in pass-and-play mode)
+    // Player 2 Actions (2P Mode)
     if (this.mode === 'pass-and-play') {
       if (e.code === 'Numpad1') this.triggerP2Attack('punch');
       if (e.code === 'Numpad2') this.triggerP2Attack('kick');
       if (e.code === 'Numpad3') {
         this.p2Guarding = true;
+        this.p2Avatar.setGuarding(true);
         this.p2ActionText = 'Shielding';
         this.notifyStatus();
       }
@@ -207,11 +203,13 @@ export class WWEFighter3D extends BaseGameEngine {
   private handleKeyUp = (e: KeyboardEvent) => {
     if (e.code === 'KeyL') {
       this.p1Guarding = false;
+      this.p1Avatar.setGuarding(false);
       this.p1ActionText = 'Ready';
       this.notifyStatus();
     }
     if (e.code === 'Numpad3') {
       this.p2Guarding = false;
+      this.p2Avatar.setGuarding(false);
       this.p2ActionText = 'Ready';
       this.notifyStatus();
     }
@@ -219,39 +217,44 @@ export class WWEFighter3D extends BaseGameEngine {
 
   public triggerP1Attack(type: 'punch' | 'kick' | 'finisher') {
     if (this.isMatchOver || this.p1AttackCooldown > 0) return;
-    this.p1Avatar.triggerPunch();
     this.p1AttackCooldown = 0.35;
 
     const dist = this.p1Avatar.group.position.distanceTo(this.p2Avatar.group.position);
 
     if (type === 'punch') {
+      this.p1Avatar.triggerPunch();
       soundEngine.playPunchWhoosh();
-      this.p1ActionText = 'Jab!';
-      if (dist < 1.8) {
+      this.p1ActionText = 'Fast Jab!';
+      if (dist < 1.9) {
         soundEngine.playPunchHit();
         const dmg = this.p2Guarding ? 2 : 8;
         this.p2Health = Math.max(0, this.p2Health - dmg);
         this.p1Energy = Math.min(100, this.p1Energy + 15);
-        this.applyKnockback(this.p2Avatar, this.p1Avatar, 0.3);
+        this.p2Avatar.triggerHitStun();
+        this.applyKnockback(this.p2Avatar, this.p1Avatar, 0.35);
       }
     } else if (type === 'kick') {
+      this.p1Avatar.triggerKick();
       soundEngine.playPunchWhoosh();
-      this.p1ActionText = 'Dropkick!';
-      if (dist < 2.2) {
+      this.p1ActionText = 'Heavy Kick!';
+      if (dist < 2.3) {
         soundEngine.playKickHit();
         const dmg = this.p2Guarding ? 4 : 16;
         this.p2Health = Math.max(0, this.p2Health - dmg);
         this.p1Energy = Math.min(100, this.p1Energy + 25);
-        this.applyKnockback(this.p2Avatar, this.p1Avatar, 0.8);
+        this.p2Avatar.triggerHitStun();
+        this.applyKnockback(this.p2Avatar, this.p1Avatar, 0.85);
       }
     } else if (type === 'finisher') {
+      this.p1Avatar.triggerFinisherAnimation();
       soundEngine.playFinisherSlam();
       this.p1ActionText = '⚡ WWE POWER SLAM!';
       this.p1Energy = 0;
-      if (dist < 2.5) {
-        const dmg = this.p2Guarding ? 10 : 32;
+      if (dist < 2.6) {
+        const dmg = this.p2Guarding ? 10 : 34;
         this.p2Health = Math.max(0, this.p2Health - dmg);
-        this.applyKnockback(this.p2Avatar, this.p1Avatar, 1.5);
+        this.p2Avatar.triggerHitStun();
+        this.applyKnockback(this.p2Avatar, this.p1Avatar, 1.6);
       }
     }
 
@@ -261,39 +264,44 @@ export class WWEFighter3D extends BaseGameEngine {
 
   public triggerP2Attack(type: 'punch' | 'kick' | 'finisher') {
     if (this.isMatchOver || this.p2AttackCooldown > 0) return;
-    this.p2Avatar.triggerPunch();
     this.p2AttackCooldown = 0.35;
 
     const dist = this.p2Avatar.group.position.distanceTo(this.p1Avatar.group.position);
 
     if (type === 'punch') {
+      this.p2Avatar.triggerPunch();
       soundEngine.playPunchWhoosh();
       this.p2ActionText = 'Jab!';
-      if (dist < 1.8) {
+      if (dist < 1.9) {
         soundEngine.playPunchHit();
         const dmg = this.p1Guarding ? 2 : 8;
         this.p1Health = Math.max(0, this.p1Health - dmg);
         this.p2Energy = Math.min(100, this.p2Energy + 15);
-        this.applyKnockback(this.p1Avatar, this.p2Avatar, 0.3);
+        this.p1Avatar.triggerHitStun();
+        this.applyKnockback(this.p1Avatar, this.p2Avatar, 0.35);
       }
     } else if (type === 'kick') {
+      this.p2Avatar.triggerKick();
       soundEngine.playPunchWhoosh();
       this.p2ActionText = 'Heavy Kick!';
-      if (dist < 2.2) {
+      if (dist < 2.3) {
         soundEngine.playKickHit();
         const dmg = this.p1Guarding ? 4 : 16;
         this.p1Health = Math.max(0, this.p1Health - dmg);
         this.p2Energy = Math.min(100, this.p2Energy + 25);
-        this.applyKnockback(this.p1Avatar, this.p2Avatar, 0.8);
+        this.p1Avatar.triggerHitStun();
+        this.applyKnockback(this.p1Avatar, this.p2Avatar, 0.85);
       }
     } else if (type === 'finisher') {
+      this.p2Avatar.triggerFinisherAnimation();
       soundEngine.playFinisherSlam();
       this.p2ActionText = '⚡ SUPLEX FINISHER!';
       this.p2Energy = 0;
-      if (dist < 2.5) {
-        const dmg = this.p1Guarding ? 10 : 32;
+      if (dist < 2.6) {
+        const dmg = this.p1Guarding ? 10 : 34;
         this.p1Health = Math.max(0, this.p1Health - dmg);
-        this.applyKnockback(this.p1Avatar, this.p2Avatar, 1.5);
+        this.p1Avatar.triggerHitStun();
+        this.applyKnockback(this.p1Avatar, this.p2Avatar, 1.6);
       }
     }
 
@@ -305,7 +313,6 @@ export class WWEFighter3D extends BaseGameEngine {
     const dir = new THREE.Vector3().subVectors(target.group.position, source.group.position).normalize();
     dir.y = 0;
     target.group.position.addScaledVector(dir, force);
-    // Clamp to inside ring ropes (-3.5 to 3.5)
     target.group.position.x = Math.max(-3.5, Math.min(3.5, target.group.position.x));
     target.group.position.z = Math.max(-3.5, Math.min(3.5, target.group.position.z));
   }
@@ -348,14 +355,12 @@ export class WWEFighter3D extends BaseGameEngine {
     if (this.p1AttackCooldown > 0) this.p1AttackCooldown -= delta;
     if (this.p2AttackCooldown > 0) this.p2AttackCooldown -= delta;
 
-    // Both fighters look at each other
     this.p1Avatar.group.lookAt(this.p2Avatar.group.position.x, 0.8, this.p2Avatar.group.position.z);
     this.p2Avatar.group.lookAt(this.p1Avatar.group.position.x, 0.8, this.p1Avatar.group.position.z);
 
     this.p1Avatar.update(delta, false, false, false);
     this.p2Avatar.update(delta, false, false, false);
 
-    // AI Logic for Player 2
     if (this.mode === 'vs-ai' && !this.isMatchOver) {
       this.updateCombatAi(delta);
     }
@@ -364,12 +369,10 @@ export class WWEFighter3D extends BaseGameEngine {
   private updateCombatAi(delta: number) {
     const dist = this.p2Avatar.group.position.distanceTo(this.p1Avatar.group.position);
 
-    // If far, step closer
     if (dist > 1.8) {
       const dir = new THREE.Vector3().subVectors(this.p1Avatar.group.position, this.p2Avatar.group.position).normalize();
       this.p2Avatar.group.position.addScaledVector(dir, delta * 2.2);
     } else {
-      // In strike distance: randomly choose between jab, kick, guard, or finisher
       if (this.p2AttackCooldown <= 0) {
         if (this.p2Energy >= 100) {
           this.triggerP2Attack('finisher');
@@ -380,11 +383,12 @@ export class WWEFighter3D extends BaseGameEngine {
           } else if (rand < 0.75) {
             this.triggerP2Attack('kick');
           } else {
-            // Guard briefly
             this.p2Guarding = true;
+            this.p2Avatar.setGuarding(true);
             this.p2ActionText = 'Guarding';
             setTimeout(() => {
               this.p2Guarding = false;
+              this.p2Avatar.setGuarding(false);
               this.p2ActionText = 'Ready';
               this.notifyStatus();
             }, 600);
@@ -407,6 +411,8 @@ export class WWEFighter3D extends BaseGameEngine {
     this.isMatchOver = false;
     this.p1Guarding = false;
     this.p2Guarding = false;
+    this.p1Avatar.setGuarding(false);
+    this.p2Avatar.setGuarding(false);
     this.p1ActionText = 'Ready';
     this.p2ActionText = 'Ready';
 

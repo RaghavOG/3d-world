@@ -21,20 +21,28 @@ export class VoxelAvatar {
   public leftLegGroup: THREE.Group;
   public rightLegGroup: THREE.Group;
 
-  // Animation variables
+  // Animation timers & states
   private walkTime = 0;
   private punchTime = 0;
+  private kickTime = 0;
+  private hitStunTime = 0;
+  private finisherTime = 0;
+
   public isPunching = false;
+  public isKicking = false;
+  public isGuarding = false;
+  public isHitStunned = false;
+  public isExecutingFinisher = false;
   public isSitting = false;
 
   constructor(config: VoxelAvatarConfig = {}) {
     this.group = new THREE.Group();
 
     const skinColor = config.skinColor ?? 0xffdbac;
-    const hoodieColor = config.hoodieColor ?? 0x00f0ff; // Cyber cyan hoodie
-    const pantsColor = config.pantsColor ?? 0x1e293b;  // Dark denim
-    const hairColor = config.hairColor ?? 0x332211;   // Espresso brown
-    const headphoneColor = config.headphoneColor ?? 0xf43f5e; // Crimson headphones
+    const hoodieColor = config.hoodieColor ?? 0x00f0ff;
+    const pantsColor = config.pantsColor ?? 0x1e293b;
+    const hairColor = config.hairColor ?? 0x332211;
+    const headphoneColor = config.headphoneColor ?? 0xf43f5e;
 
     // Materials
     const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.7 });
@@ -56,7 +64,7 @@ export class VoxelAvatar {
     this.torsoMesh.receiveShadow = true;
     this.torsoGroup.add(this.torsoMesh);
 
-    // Hoodie kangaroo pocket
+    // Kangaroo pocket
     const pocketGeo = new THREE.BoxGeometry(0.38, 0.22, 0.05);
     const pocket = new THREE.Mesh(pocketGeo, darkAccentMat);
     pocket.position.set(0, -0.15, 0.145);
@@ -73,14 +81,13 @@ export class VoxelAvatar {
     this.headMesh.castShadow = true;
     this.headGroup.add(this.headMesh);
 
-    // Hair layers (top cap + bangs)
     const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.18, 0.54), hairMat);
     hairTop.position.y = 0.2;
     const hairBangs = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.14, 0.15), hairMat);
     hairBangs.position.set(0, 0.18, 0.22);
     this.headGroup.add(hairTop, hairBangs);
 
-    // Eyes (Expressive pixel eyes with white, iris, pupil)
+    // Expressive Eyes
     const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const irisMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
     const pupilMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
@@ -147,7 +154,7 @@ export class VoxelAvatar {
     this.rightArmGroup.add(rightArmMesh, rightHand);
     this.group.add(this.rightArmGroup);
 
-    // 4. Left & Right Legs with Detailed Shoes
+    // 4. Left & Right Legs
     const legGeo = new THREE.BoxGeometry(0.24, 0.72, 0.24);
 
     // Left Leg
@@ -177,18 +184,39 @@ export class VoxelAvatar {
     this.group.add(this.rightLegGroup);
   }
 
+  // --- COMBAT ACTIONS TRIGGER ---
+
   public triggerPunch() {
     this.isPunching = true;
     this.punchTime = 0;
+    this.isKicking = false;
+  }
+
+  public triggerKick() {
+    this.isKicking = true;
+    this.kickTime = 0;
+    this.isPunching = false;
+  }
+
+  public setGuarding(guarding: boolean) {
+    this.isGuarding = guarding;
+  }
+
+  public triggerHitStun() {
+    this.isHitStunned = true;
+    this.hitStunTime = 0;
+  }
+
+  public triggerFinisherAnimation() {
+    this.isExecutingFinisher = true;
+    this.finisherTime = 0;
   }
 
   public setSittingPose(sitting: boolean) {
     this.isSitting = sitting;
     if (sitting) {
-      // Bent legs at 90 degrees
       this.leftLegGroup.rotation.x = -Math.PI / 2;
       this.rightLegGroup.rotation.x = -Math.PI / 2;
-      // Hands resting forward on steering wheel
       this.leftArmGroup.rotation.x = -Math.PI / 3;
       this.rightArmGroup.rotation.x = -Math.PI / 3;
       this.group.position.y = 0.2;
@@ -204,11 +232,116 @@ export class VoxelAvatar {
   public update(delta: number, isMoving: boolean, isSprinting: boolean, isJumping: boolean) {
     if (this.isSitting) return;
 
-    // Sprint forward body tilt
+    // 1. COMBAT ANIMATION: HIT STUN
+    if (this.isHitStunned) {
+      this.hitStunTime += delta * 14;
+      const stunProg = Math.sin(this.hitStunTime);
+      this.headGroup.rotation.x = -0.4 * stunProg;
+      this.torsoGroup.rotation.x = -0.3 * stunProg;
+      this.leftArmGroup.rotation.x = 0.6 * stunProg;
+      this.rightArmGroup.rotation.x = 0.6 * stunProg;
+
+      if (this.hitStunTime >= Math.PI) {
+        this.isHitStunned = false;
+        this.hitStunTime = 0;
+        this.headGroup.rotation.x = 0;
+        this.torsoGroup.rotation.x = 0;
+      }
+      return;
+    }
+
+    // 2. COMBAT ANIMATION: PUNCH (Jab/Cross with Torso Twist)
+    if (this.isPunching) {
+      this.punchTime += delta * 16; // Fast punch speed
+      const prog = Math.sin(this.punchTime);
+
+      // Right arm punches forward straight
+      this.rightArmGroup.rotation.x = -Math.PI / 1.7 * prog;
+      this.rightArmGroup.rotation.z = -0.15 * prog;
+
+      // Torso twists into the punch
+      this.torsoGroup.rotation.y = -0.35 * prog;
+      this.headGroup.rotation.y = 0.2 * prog; // Head stays focused forward
+
+      // Left arm holds high boxing guard
+      this.leftArmGroup.rotation.x = -Math.PI / 2.5 * prog;
+      this.leftArmGroup.rotation.z = 0.3 * prog;
+
+      if (this.punchTime >= Math.PI) {
+        this.isPunching = false;
+        this.punchTime = 0;
+        this.rightArmGroup.rotation.set(0, 0, 0);
+        this.leftArmGroup.rotation.set(0, 0, 0);
+        this.torsoGroup.rotation.set(0, 0, 0);
+        this.headGroup.rotation.set(0, 0, 0);
+      }
+      return;
+    }
+
+    // 3. COMBAT ANIMATION: HEAVY KICK (Dropkick / High Kick)
+    if (this.isKicking) {
+      this.kickTime += delta * 12; // Powerful snap kick
+      const prog = Math.sin(this.kickTime);
+
+      // Right leg snaps high up in the air!
+      this.rightLegGroup.rotation.x = -Math.PI / 1.6 * prog;
+      this.rightLegGroup.rotation.z = 0.25 * prog;
+
+      // Body leans backward for balance
+      this.torsoGroup.rotation.x = -0.35 * prog;
+
+      // Arms flare out dynamically for wrestling balance
+      this.leftArmGroup.rotation.z = -0.8 * prog;
+      this.leftArmGroup.rotation.x = -0.4 * prog;
+      this.rightArmGroup.rotation.z = 0.8 * prog;
+      this.rightArmGroup.rotation.x = -0.4 * prog;
+
+      if (this.kickTime >= Math.PI) {
+        this.isKicking = false;
+        this.kickTime = 0;
+        this.rightLegGroup.rotation.set(0, 0, 0);
+        this.torsoGroup.rotation.set(0, 0, 0);
+        this.leftArmGroup.rotation.set(0, 0, 0);
+        this.rightArmGroup.rotation.set(0, 0, 0);
+      }
+      return;
+    }
+
+    // 4. COMBAT ANIMATION: DEFENSIVE GUARD / SHIELD
+    if (this.isGuarding) {
+      // Both arms crossed defensively in front of face
+      this.leftArmGroup.rotation.x = -Math.PI / 2.1;
+      this.leftArmGroup.rotation.z = 0.45;
+      this.rightArmGroup.rotation.x = -Math.PI / 2.1;
+      this.rightArmGroup.rotation.z = -0.45;
+      this.torsoGroup.rotation.x = 0.15; // Crouched guard
+      return;
+    }
+
+    // 5. COMBAT ANIMATION: WWE FINISHER SLAM
+    if (this.isExecutingFinisher) {
+      this.finisherTime += delta * 8;
+      const prog = Math.sin(this.finisherTime);
+
+      // Arms raised high above head
+      this.leftArmGroup.rotation.x = -Math.PI * 0.9 * prog;
+      this.rightArmGroup.rotation.x = -Math.PI * 0.9 * prog;
+      this.torsoGroup.position.y = 0.85 + prog * 0.4;
+
+      if (this.finisherTime >= Math.PI) {
+        this.isExecutingFinisher = false;
+        this.finisherTime = 0;
+        this.leftArmGroup.rotation.set(0, 0, 0);
+        this.rightArmGroup.rotation.set(0, 0, 0);
+        this.torsoGroup.position.y = 0.85;
+      }
+      return;
+    }
+
+    // 6. STANDARD LOCOMOTION (Walk, Sprint, Jump, Idle)
     const targetTilt = isSprinting && isMoving ? 0.18 : 0;
     this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, targetTilt, delta * 8);
 
-    // 1. Walk / Sprint Cycle
     if (isMoving) {
       const frequency = isSprinting ? 15 : 9.5;
       const amplitude = isSprinting ? 1.05 : 0.7;
@@ -218,50 +351,26 @@ export class VoxelAvatar {
 
       this.leftLegGroup.rotation.x = angle;
       this.rightLegGroup.rotation.x = -angle;
+      this.leftArmGroup.rotation.x = -angle * 0.85;
+      this.rightArmGroup.rotation.x = angle * 0.85;
 
-      if (!this.isPunching) {
-        this.leftArmGroup.rotation.x = -angle * 0.85;
-        this.rightArmGroup.rotation.x = angle * 0.85;
-      }
-
-      // Subtle vertical bob
       this.headGroup.position.y = 1.48 + Math.abs(Math.sin(this.walkTime * 2)) * 0.04;
     } else {
-      // Idle Breathing Sway
       this.leftLegGroup.rotation.x = THREE.MathUtils.lerp(this.leftLegGroup.rotation.x, 0, delta * 10);
       this.rightLegGroup.rotation.x = THREE.MathUtils.lerp(this.rightLegGroup.rotation.x, 0, delta * 10);
 
       const breathing = Math.sin(Date.now() * 0.0035);
       this.torsoGroup.position.y = 0.85 + breathing * 0.015;
       this.headGroup.position.y = 1.48 + breathing * 0.02;
-
-      if (!this.isPunching) {
-        this.leftArmGroup.rotation.x = breathing * 0.06;
-        this.rightArmGroup.rotation.x = -breathing * 0.06;
-      }
+      this.leftArmGroup.rotation.x = breathing * 0.06;
+      this.rightArmGroup.rotation.x = -breathing * 0.06;
     }
 
-    // 2. Jump pose
     if (isJumping) {
       this.leftLegGroup.rotation.x = -0.55;
       this.rightLegGroup.rotation.x = 0.45;
-      if (!this.isPunching) {
-        this.leftArmGroup.rotation.x = -1.4;
-        this.rightArmGroup.rotation.x = -1.4;
-      }
-    }
-
-    // 3. Punch animation
-    if (this.isPunching) {
-      this.punchTime += delta * 20;
-      const progress = Math.sin(this.punchTime);
-      this.rightArmGroup.rotation.x = (-Math.PI / 2) * progress;
-
-      if (this.punchTime >= Math.PI) {
-        this.isPunching = false;
-        this.punchTime = 0;
-        this.rightArmGroup.rotation.x = 0;
-      }
+      this.leftArmGroup.rotation.x = -1.4;
+      this.rightArmGroup.rotation.x = -1.4;
     }
   }
 }
