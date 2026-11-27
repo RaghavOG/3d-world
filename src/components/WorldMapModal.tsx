@@ -79,8 +79,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     return st.category.toLowerCase().includes(activeCategory.toLowerCase());
   });
 
-  // Map Coordinate Normalization (World space -80m to +80m mapped to 0% to 100%)
-  const worldRange = 160; // 160 meters across
+  // Map Coordinate Normalization (World space -140m to +140m mapped cleanly to 0% to 100%)
+  const worldRange = 280; // 280 meters across for distributed city districts
   const toMapPercentX = (worldX: number) => {
     const raw = ((worldX + worldRange / 2) / worldRange) * 100;
     return Math.max(6, Math.min(94, raw));

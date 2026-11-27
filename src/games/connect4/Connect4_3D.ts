@@ -67,55 +67,68 @@ export class Connect4_3D extends BaseGameEngine {
 
   private initMaterials() {
     this.frameMaterial = new THREE.MeshStandardMaterial({
-      color: 0x1e3a8a, // Deep royal electric blue
-      roughness: 0.3,
-      metalness: 0.6,
+      color: 0x2563eb, // Iconic vibrant electric blue
+      roughness: 0.35,
+      metalness: 0.15,
+      emissive: 0x1d4ed8,
+      emissiveIntensity: 0.15,
     });
 
     this.yellowMaterial = new THREE.MeshStandardMaterial({
-      color: 0xfacc15, // Vibrant gold
-      roughness: 0.2,
-      metalness: 0.8,
-      emissive: 0x854d0e,
-      emissiveIntensity: 0.3,
+      color: 0xfacc15, // Radiant vibrant gold
+      roughness: 0.25,
+      metalness: 0.6,
+      emissive: 0xeab308,
+      emissiveIntensity: 0.35,
     });
 
     this.redMaterial = new THREE.MeshStandardMaterial({
-      color: 0xef4444, // Ruby red
-      roughness: 0.2,
-      metalness: 0.8,
-      emissive: 0x991b1b,
-      emissiveIntensity: 0.3,
+      color: 0xef4444, // Radiant ruby red
+      roughness: 0.25,
+      metalness: 0.6,
+      emissive: 0xdc2626,
+      emissiveIntensity: 0.35,
     });
 
     this.ghostMaterial = new THREE.MeshBasicMaterial({
       color: 0xffffff,
       transparent: true,
-      opacity: 0.45,
+      opacity: 0.55,
       wireframe: true,
     });
   }
 
   private createArena() {
-    // Pedestal Mat
+    // Premium Gaming Pedestal Mat
     const matGeo = new THREE.CylinderGeometry(5.2, 5.6, 0.4, 32);
     const matMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
-      roughness: 0.7,
-      metalness: 0.3,
+      color: 0x1e293b,
+      roughness: 0.6,
+      metalness: 0.4,
     });
     const mat = new THREE.Mesh(matGeo, matMat);
     mat.position.y = 0.2;
     mat.receiveShadow = true;
     this.scene.add(mat);
 
-    // Subtle cyan ring decal
-    const ringGeo = new THREE.RingGeometry(4.2, 4.4, 48);
+    // Glowing cyan neon ring decal
+    const ringGeo = new THREE.RingGeometry(4.2, 4.5, 48);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide });
     const ring = new THREE.Mesh(ringGeo, ringMat);
     ring.rotation.x = -Math.PI / 2;
     ring.position.y = 0.41;
     this.scene.add(ring);
+
+    // Dedicated Studio Keylight & Board Spotlight
+    const boardSpot = new THREE.SpotLight(0xffffff, 4.0, 30, Math.PI / 3, 0.35);
+    boardSpot.position.set(0, 12, 8);
+    boardSpot.target.position.set(0, 2.5, 0);
+    this.scene.add(boardSpot, boardSpot.target);
+
+    // Soft Cyan Rim Fill Light
+    const rimLight = new THREE.DirectionalLight(0x38bdf8, 1.4);
+    rimLight.position.set(0, 6, -8);
+    this.scene.add(rimLight);
   }
 
   private createConnect4Rack() {

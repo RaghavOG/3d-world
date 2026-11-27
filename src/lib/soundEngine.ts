@@ -265,6 +265,10 @@ class SoundEngine {
   }
 
   // --- COMBAT SFX ---
+  public playWhoosh() {
+    this.playPunchWhoosh();
+  }
+
   public playPunchWhoosh() {
     if (!this.enabled) return;
     this.initContext();
@@ -484,7 +488,7 @@ class SoundEngine {
     throttle = Math.max(0, Math.min(1.0, throttle));
     speed = Math.max(0, Math.min(1.5, speed));
 
-    if (this.isCarMuted) {
+    if (!this.enabled || this.isCarMuted) {
       if (this.engineGain && this.ctx) {
         this.engineGain.gain.setValueAtTime(0, this.ctx.currentTime);
       }

@@ -12,15 +12,16 @@ export class VehiclePhysics {
   public maxSpeed = 52.0; // ~187 km/h (endless racing cruising top speed)
   public boostSpeed = 68.0; // ~245 km/h (nitro racing top speed)
   public reverseMaxSpeed = -14.0;
-  public acceleration = 40.0; // m/s^2
-  public boostAccel = 60.0; // m/s^2 faster acceleration when boosting
-  public brakeForce = 50.0; // m/s^2
+  public acceleration = 34.0; // m/s^2 fast, exhilarating supercar acceleration
+  public baseAcceleration = 34.0;
+  public boostAccel = 52.0; // m/s^2 nitro surge
+  public brakeForce = 45.0; // m/s^2 responsive braking
   public lateralGrip = 14.0; // Tire lateral friction coefficient
   public driftGrip = 2.8; // Reduced lateral friction during handbrake drift
-  public dragCoeff = 0.022; // Aerodynamic air drag for high-speed cruising
+  public dragCoeff = 0.016; // Aerodynamic air drag for high-speed cruising
   public steerAngle = 0;
   public maxSteerAngle = 0.65;
-  public steerSpeed = 7.0;
+  public steerSpeed = 6.5;
 
   // Nitro / Boost state
   public isBoosting = false;
@@ -79,12 +80,17 @@ export class VehiclePhysics {
     // Clamp delta time to eliminate tab-switch physics instability
     const dt = Math.min(delta, 0.05);
 
-    // 0. Nitro / Boost State
+    // 0. Nitro / Boost State & Progressive Gear-based Acceleration
     this.isBoosting = boostInput && throttle > 0;
-    const currentAccel = this.isBoosting ? this.boostAccel : this.acceleration;
     const currentTopSpeed = this.isBoosting ? this.boostSpeed : this.maxSpeed;
 
-    // 1. Steering calculation
+    // Fast, exhilarating supercar acceleration with smooth progressive gear scaling
+    const speedRatio = Math.min(1.0, Math.max(0, this.speed / this.maxSpeed));
+    const gearTaper = 1.0 - Math.pow(speedRatio, 2.0) * 0.30;
+    const progressiveAccel = this.acceleration * gearTaper;
+    const currentAccel = this.isBoosting ? this.boostAccel : progressiveAccel;
+
+    // 1. Steering calculation (Left arrow steerInput=-1 turns Left, Right arrow steerInput=+1 turns Right)
     if (steerInput !== 0) {
       this.steerAngle = THREE.MathUtils.lerp(
         this.steerAngle,
@@ -95,8 +101,15 @@ export class VehiclePhysics {
       this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, 0, dt * 8.0);
     }
 
-    // 2. Get current linear velocity from Rapier
-    const linvel = this.body.linvel();
+    // 2. Get current linear velocity from Rapier with NaN protection
+    const rawLinvel = this.body.linvel();
+    const linvel = {
+      x: Number.isFinite(rawLinvel?.x) ? rawLinvel.x : 0,
+      y: Number.isFinite(rawLinvel?.y) ? rawLinvel.y : 0,
+      z: Number.isFinite(rawLinvel?.z) ? rawLinvel.z : 0,
+    };
+    if (!Number.isFinite(this.currentYaw)) this.currentYaw = 0;
+
     const forwardVec = new THREE.Vector3(0, 0, 1).applyAxisAngle(
       THREE.Object3D.DEFAULT_UP,
       this.currentYaw
@@ -107,8 +120,10 @@ export class VehiclePhysics {
     );
 
     // Forward and lateral speed components
-    const currentForwardSpeed = linvel.x * forwardVec.x + linvel.z * forwardVec.z;
-    const currentLateralSpeed = linvel.x * rightVec.x + linvel.z * rightVec.z;
+    let currentForwardSpeed = linvel.x * forwardVec.x + linvel.z * forwardVec.z;
+    if (!Number.isFinite(currentForwardSpeed)) currentForwardSpeed = 0;
+    let currentLateralSpeed = linvel.x * rightVec.x + linvel.z * rightVec.z;
+    if (!Number.isFinite(currentLateralSpeed)) currentLateralSpeed = 0;
     this.speed = currentForwardSpeed;
 
     // 3. Acceleration / Braking Forces
@@ -118,20 +133,22 @@ export class VehiclePhysics {
       targetForwardSpeed += currentAccel * dt;
       if (targetForwardSpeed > currentTopSpeed) targetForwardSpeed = currentTopSpeed;
     } else if (throttle < 0) {
-      if (currentForwardSpeed > 0.5) {
+      if (currentForwardSpeed > 1.0) {
         targetForwardSpeed = Math.max(0, currentForwardSpeed - this.brakeForce * dt);
       } else {
-        targetForwardSpeed = Math.max(this.reverseMaxSpeed, currentForwardSpeed - this.acceleration * 0.7 * dt);
+        // Responsive reverse torque to easily back out of wall collisions
+        targetForwardSpeed = Math.max(this.reverseMaxSpeed, currentForwardSpeed - this.acceleration * dt);
       }
     } else {
       // Natural rolling resistance and air drag
-      const drag = this.dragCoeff * currentForwardSpeed * Math.abs(currentForwardSpeed) + 2.0;
+      const drag = this.dragCoeff * currentForwardSpeed * Math.abs(currentForwardSpeed) + 3.0;
       if (currentForwardSpeed > 0) {
         targetForwardSpeed = Math.max(0, currentForwardSpeed - drag * dt);
       } else if (currentForwardSpeed < 0) {
         targetForwardSpeed = Math.min(0, currentForwardSpeed + drag * dt);
       }
     }
+    if (!Number.isFinite(targetForwardSpeed)) targetForwardSpeed = 0;
 
     // 4. Refined Drift Mechanics:
     // Handbrake + Steering at speed activates power drift, maintaining high forward slide velocity while allowing progressive slip angle up to 55 degrees
@@ -175,10 +192,13 @@ export class VehiclePhysics {
       newLateralSpeed = THREE.MathUtils.lerp(currentLateralSpeed, 0, Math.min(1.0, this.lateralGrip * dt));
     }
 
-    // 5. Angular steering yaw (boosted during active drift for wide slide arcs)
-    if (Math.abs(this.speed) > 0.2) {
-      const yawMultiplier = this.isDrifting ? 3.8 : 2.4;
-      const turnRate = (this.speed / this.maxSpeed) * this.steerAngle * yawMultiplier;
+    // 5. Angular steering yaw (allows low-speed turning to easily maneuver away from walls)
+    const effectiveSpeed = Math.abs(currentForwardSpeed);
+    if (effectiveSpeed > 0.05 || steerInput !== 0) {
+      const yawMultiplier = this.isDrifting ? 3.8 : 2.5;
+      const speedSteerFactor = Math.max(0.35, Math.min(1.0, effectiveSpeed / 10.0));
+      const reverseInvert = currentForwardSpeed < -0.2 ? -1.0 : 1.0;
+      const turnRate = speedSteerFactor * this.steerAngle * yawMultiplier * reverseInvert;
       this.currentYaw += turnRate * dt;
 
       const q = new this.physics.RAPIER.Quaternion(
@@ -190,22 +210,35 @@ export class VehiclePhysics {
       this.body.setRotation(q, true);
     }
 
-    // 6. Combine updated forward and lateral velocity vectors
-    const newVelocityX = forwardVec.x * targetForwardSpeed + rightVec.x * newLateralSpeed;
-    const newVelocityZ = forwardVec.z * targetForwardSpeed + rightVec.z * newLateralSpeed;
+    // 6. Combine updated forward and lateral velocity vectors with strict NaN protection
+    const safeTargetSpeed = Number.isFinite(targetForwardSpeed) ? targetForwardSpeed : 0;
+    const safeLateralSpeed = Number.isFinite(newLateralSpeed) ? newLateralSpeed : 0;
+
+    const newVelocityX = forwardVec.x * safeTargetSpeed + rightVec.x * safeLateralSpeed;
+    const newVelocityZ = forwardVec.z * safeTargetSpeed + rightVec.z * safeLateralSpeed;
+
+    const safeVX = Number.isFinite(newVelocityX) ? newVelocityX : 0;
+    const safeVY = Number.isFinite(linvel.y) ? Math.max(-25, Math.min(25, linvel.y)) : 0;
+    const safeVZ = Number.isFinite(newVelocityZ) ? newVelocityZ : 0;
 
     // Preserve vertical velocity (gravity, curb jumps)
-    this.body.setLinvel({ x: newVelocityX, y: linvel.y, z: newVelocityZ }, true);
+    this.body.setLinvel({ x: safeVX, y: safeVY, z: safeVZ }, true);
 
     // 7. Sync Rapier transform back to Three.js vehicle mesh
     const pos = this.body.translation();
-    targetGroup.position.set(pos.x, Math.max(0, pos.y - 0.55), pos.z);
-    targetGroup.rotation.y = this.currentYaw;
+    if (Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z)) {
+      targetGroup.position.set(pos.x, Math.max(0, pos.y - 0.55), pos.z);
+    }
+    if (Number.isFinite(this.currentYaw)) {
+      targetGroup.rotation.y = this.currentYaw;
+    }
 
     // Apply dynamic chassis roll during sharp turns & drifts
     const rollFactor = this.isDrifting ? 0.18 : 0.12;
     const rollAngle = -this.steerAngle * (this.speed / this.maxSpeed) * rollFactor;
-    targetGroup.rotation.z = rollAngle;
+    if (Number.isFinite(rollAngle)) {
+      targetGroup.rotation.z = rollAngle;
+    }
   }
 
   public setPosition(x: number, y: number, z: number, yaw: number = 0) {

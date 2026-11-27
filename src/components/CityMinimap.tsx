@@ -80,25 +80,44 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
       </div>
 
       {/* Speedometer (Only visible when driving car) */}
-      {isDriving && (
-        <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-black/85 backdrop-blur-md border border-amber-500/30 shadow-2xl pointer-events-auto animate-in zoom-in-95 duration-200">
-          <Gauge className="w-5 h-5 text-amber-400 animate-pulse" />
-          <div className="flex flex-col items-center">
-            <span className="text-2xl font-black text-white font-mono leading-none tracking-tight">
-              {kmh}
-            </span>
-            <span className="text-[9px] text-amber-400 font-bold uppercase tracking-widest">
-              KM / H
-            </span>
+      {isDriving && (() => {
+        const displayKmh = Number.isFinite(kmh) ? Math.max(0, kmh) : 0;
+        return (
+          <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-black/85 backdrop-blur-md border border-amber-500/30 shadow-2xl pointer-events-auto animate-in zoom-in-95 duration-200">
+            <Gauge className="w-5 h-5 text-amber-400 animate-pulse" />
+            <div className="flex flex-col items-center">
+              <span className="text-2xl font-black text-white font-mono leading-none tracking-tight">
+                {displayKmh}
+              </span>
+              <span className="text-[9px] text-amber-400 font-bold uppercase tracking-widest">
+                KM / H
+              </span>
+            </div>
+            <div className="flex flex-col items-center pl-2 border-l border-white/10 text-[10px] font-bold text-slate-400">
+              <span>GEAR</span>
+              <span className="text-cyan-400 font-mono text-xs">
+                {speed < -0.3
+                  ? 'R'
+                  : displayKmh === 0
+                  ? 'P'
+                  : displayKmh > 190
+                  ? 'BOOST'
+                  : displayKmh > 180
+                  ? '6'
+                  : displayKmh > 140
+                  ? '5'
+                  : displayKmh > 100
+                  ? '4'
+                  : displayKmh > 65
+                  ? '3'
+                  : displayKmh > 28
+                  ? '2'
+                  : '1'}
+              </span>
+            </div>
           </div>
-          <div className="flex flex-col items-center pl-2 border-l border-white/10 text-[10px] font-bold text-slate-400">
-            <span>GEAR</span>
-            <span className="text-cyan-400 font-mono text-xs">
-              {kmh === 0 ? 'P' : kmh > 50 ? '4' : kmh > 30 ? '3' : kmh > 15 ? '2' : '1'}
-            </span>
-          </div>
-        </div>
-      )}
+        );
+      })()}
 
       {/* Circular Radar Minimap (Click to Expand Full World Map) */}
       <div

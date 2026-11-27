@@ -204,6 +204,29 @@ export class VoxelVehicle {
   }
 
   /**
+   * Updates wheel spin and steering visuals when physics is driven externally (e.g. by Rapier)
+   */
+  public updateWheelVisuals(delta: number, speed: number, steerAngle: number) {
+    if (this.roadsterWheels.length > 0) {
+      const wheelRot = (speed / 0.35) * delta;
+      this.roadsterWheels.forEach((spinGroup) => {
+        spinGroup.rotation.x += wheelRot;
+      });
+      this.roadsterFrontWheels.forEach((mount) => {
+        mount.rotation.y = steerAngle;
+      });
+    } else {
+      const wheelRot = (speed / 0.44) * delta;
+      this.wheels.forEach((w) => {
+        w.rotation.x += wheelRot;
+      });
+      this.frontWheelsGroup.forEach((fg) => {
+        fg.rotation.y = steerAngle;
+      });
+    }
+  }
+
+  /**
    * Mount authentic slowroads Roadster chassis & 4 alloy wheels
    */
   public setRoadsterModel(body: THREE.Group, wheelModel: THREE.Group) {
@@ -222,10 +245,10 @@ export class VoxelVehicle {
 
     this.roadsterGroup = new THREE.Group();
 
-    // Scale and attach Roadster chassis
+    // Scale and attach Roadster chassis (centered at 0, 0, 0)
     const bodyClone = body.clone(true);
-    bodyClone.scale.set(1.15, 1.15, 1.15);
-    bodyClone.position.set(0, 0.45, 0);
+    bodyClone.scale.set(1.0, 1.0, 1.0);
+    bodyClone.position.set(0, 0.16, 0);
 
     // Save taillight materials for dynamic brake lighting
     this.taillightMaterials = [];
@@ -243,33 +266,35 @@ export class VoxelVehicle {
 
     this.roadsterGroup.add(bodyClone);
 
-    // Position the 4 wheels: width ~1.5m, length ~2.7m
+    // Position the 4 wheels aligned with roadster.obj fender arches: front z=+1.41, rear z=-1.51
     this.roadsterWheels = [];
     this.roadsterFrontWheels = [];
 
     const wheelOffsets = [
-      { x: -0.78, z: 1.38, isFront: true, isLeft: true },
-      { x: 0.78, z: 1.38, isFront: true, isLeft: false },
-      { x: -0.78, z: -1.38, isFront: false, isLeft: true },
-      { x: 0.78, z: -1.38, isFront: false, isLeft: false },
+      { x: -0.81, z: 1.41, isFront: true, isLeft: true },
+      { x: 0.81, z: 1.41, isFront: true, isLeft: false },
+      { x: -0.81, z: -1.51, isFront: false, isLeft: true },
+      { x: 0.81, z: -1.51, isFront: false, isLeft: false },
     ];
 
     wheelOffsets.forEach((pos) => {
       const wheelMount = new THREE.Group();
-      wheelMount.position.set(pos.x, 0.35, pos.z);
+      wheelMount.position.set(pos.x, 0.34, pos.z);
+
+      // Inner spin group rotates around X for rolling
+      const spinGroup = new THREE.Group();
+      wheelMount.add(spinGroup);
 
       const wheelMesh = wheelModel.clone(true);
-      wheelMesh.scale.set(1.05, 1.05, 1.05);
-      if (pos.isLeft) {
-        // Left wheel faces outwards
-        wheelMesh.rotation.y = Math.PI;
-      }
-      wheelMount.add(wheelMesh);
+      wheelMesh.scale.set(1.0, 1.0, 1.0);
+      // Rim outside face (+Z) points to -X for left side, +X for right side
+      wheelMesh.rotation.y = pos.isLeft ? -Math.PI / 2 : Math.PI / 2;
+      spinGroup.add(wheelMesh);
 
       this.roadsterGroup!.add(wheelMount);
-      this.roadsterWheels.push(wheelMesh);
+      this.roadsterWheels.push(spinGroup); // spins with speed around X
       if (pos.isFront) {
-        this.roadsterFrontWheels.push(wheelMount);
+        this.roadsterFrontWheels.push(wheelMount); // steers with steerAngle around Y
       }
     });
 

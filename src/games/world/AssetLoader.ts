@@ -270,11 +270,20 @@ export class AssetLoader {
         }
       });
 
-      // Orient: in OBJ length is along X (front at X=+3.5). Rotate -90 deg so front points +Z!
+      // Mathematically center the body at origin (0, 0, 0)
+      const bBox = new THREE.Box3().setFromObject(bodyObj);
+      const bCenter = new THREE.Vector3();
+      bBox.getCenter(bCenter);
+
+      // Center the mesh in its local coordinate frame
+      bodyObj.position.set(-bCenter.x, -bBox.min.y, -bCenter.z);
+
+      // Rotate pivot so +X (front) points +Z forward
       const roadsterRoot = new THREE.Group();
-      bodyObj.position.set(-1.46, -0.15, 0);
-      bodyObj.rotation.y = -Math.PI / 2;
-      roadsterRoot.add(bodyObj);
+      const pivot = new THREE.Group();
+      pivot.rotation.y = -Math.PI / 2;
+      pivot.add(bodyObj);
+      roadsterRoot.add(pivot);
 
       this.cache.set(ASSET_KEYS.ROADSTER, roadsterRoot);
       return this.cloneModel(ASSET_KEYS.ROADSTER)!;
@@ -326,7 +335,16 @@ export class AssetLoader {
         }
       });
 
-      this.cache.set(ASSET_KEYS.ROADSTER_WHEEL, wheelObj);
+      // Mathematically center the wheel mesh at origin (0, 0, 0)
+      const wBox = new THREE.Box3().setFromObject(wheelObj);
+      const wCenter = new THREE.Vector3();
+      wBox.getCenter(wCenter);
+      wheelObj.position.set(-wCenter.x, -wCenter.y, -wCenter.z);
+
+      const wheelRoot = new THREE.Group();
+      wheelRoot.add(wheelObj);
+
+      this.cache.set(ASSET_KEYS.ROADSTER_WHEEL, wheelRoot);
       return this.cloneModel(ASSET_KEYS.ROADSTER_WHEEL)!;
     } catch (err) {
       console.warn('Roadster wheel load warning:', err);

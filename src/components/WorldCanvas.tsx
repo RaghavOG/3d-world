@@ -324,10 +324,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         </div>
       )}
 
-      {/* Drift Points HUD Banner */}
+      {/* Drift Points HUD Banner (Positioned top-center below Autodrive banner so it never obscures Minimap/Speedometer) */}
       {isDriving && (driftInfo.isDrifting || driftInfo.points > 0) && (
-        <div className="absolute top-28 right-6 z-40 flex flex-col items-end pointer-events-none animate-in fade-in zoom-in-95 duration-150">
-          <div className="px-4 py-2 rounded-2xl bg-gradient-to-r from-amber-500/90 to-rose-600/90 text-white font-black text-sm tracking-wider shadow-2xl flex items-center gap-2.5 border border-white/30 backdrop-blur-md">
+        <div className="absolute top-32 left-1/2 -translate-x-1/2 z-40 flex flex-col items-center pointer-events-none animate-in fade-in zoom-in-95 duration-150">
+          <div className="px-5 py-2 rounded-2xl bg-gradient-to-r from-amber-500/90 to-rose-600/90 text-white font-black text-sm tracking-wider shadow-2xl flex items-center gap-2.5 border border-white/30 backdrop-blur-md">
             <span>🔥 DRIFT</span>
             <span className="text-amber-200">+{driftInfo.points.toLocaleString()} PTS</span>
             {driftInfo.multiplier > 1.0 && (
@@ -357,7 +357,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             {isDriving ? (
               <>
                 <Car className="w-3.5 h-3.5 text-amber-400" />
-                <span><b>W:</b> Gas • <b>S:</b> Brake • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>Shift:</b> Nitro Boost • <b>C:</b> Autodrive • <b>M:</b> Map • <b>F:</b> Exit</span>
+                <span><b>W:</b> Gas • <b>S:</b> Brake/Reverse • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>Shift:</b> Nitro Boost • <b>C:</b> Autodrive • <b>R:</b> Reset Car • <b>M:</b> Map • <b>F:</b> Exit</span>
               </>
             ) : (
               <>

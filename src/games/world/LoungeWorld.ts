@@ -6,6 +6,7 @@ import { VoxelVehicle } from './VoxelVehicle';
 import { AssetLoader, ASSET_KEYS } from './AssetLoader';
 import { ChunkManager } from './ChunkManager';
 import { TrafficManager } from './traffic/TrafficManager';
+import { WorldRoadLane } from './traffic/TrafficVehicle';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CollisionSystem } from './physics/CollisionSystem';
 import { VehiclePhysics } from './physics/VehiclePhysics';
@@ -47,11 +48,11 @@ export class LoungeWorld {
   // Autonomous AI Traffic
   public trafficManager!: TrafficManager;
 
-  // Player & Avatar
+  // Player & Avatar (Spawn on the Scenic Grand Highway Overlook)
   public avatar!: VoxelAvatar;
-  public playerPosition = new THREE.Vector3(0, 0, 14);
-  public yaw = 0;
-  public pitch = 0.22;
+  public playerPosition = new THREE.Vector3(5.8, 0, 160.0);
+  public yaw = Math.PI - 0.22;
+  public pitch = 0.14;
   public speed = 8.5;
   public isSprinting = false;
   public isJumping = false;
@@ -65,6 +66,7 @@ export class LoungeWorld {
   public isNearCar = false;
   private carProximityRing!: THREE.Mesh;
   public isAutodrive = false;
+  public activeAutodriveLane: WorldRoadLane | null = null;
 
   private cameraDistance = 5.2;
   private cameraHeight = 2.6;
@@ -116,10 +118,10 @@ export class LoungeWorld {
         category: 'Combat Arena',
         status: 'Playable',
         icon: '🥊⚡',
-        position: new THREE.Vector3(0, 0, -28),
+        position: new THREE.Vector3(0, 0, -85),
         color: 0xf43f5e,
-        triggerRadius: 22.0, // Large 10.5m stadium with portal at Z = -18.5
-        entrancePosition: new THREE.Vector3(0, 0, -18.5),
+        triggerRadius: 22.0,
+        entrancePosition: new THREE.Vector3(0, 0, -74),
       },
       {
         id: 'tictactoe-3d',
@@ -127,10 +129,10 @@ export class LoungeWorld {
         category: 'Tabletop Arcade',
         status: 'Playable',
         icon: '❌⭕',
-        position: new THREE.Vector3(-22, 0, -8),
+        position: new THREE.Vector3(-75, 0, -35),
         color: 0x00f0ff,
-        triggerRadius: 14.0,
-        entrancePosition: new THREE.Vector3(-17, 0, -8),
+        triggerRadius: 16.0,
+        entrancePosition: new THREE.Vector3(-65, 0, -35),
       },
       {
         id: 'connect4-3d',
@@ -138,10 +140,10 @@ export class LoungeWorld {
         category: 'Tabletop',
         status: 'Playable',
         icon: '🔴🟡',
-        position: new THREE.Vector3(-22, 0, 10),
+        position: new THREE.Vector3(75, 0, -35),
         color: 0xf43f5e,
-        triggerRadius: 14.0,
-        entrancePosition: new THREE.Vector3(-17, 0, 10),
+        triggerRadius: 16.0,
+        entrancePosition: new THREE.Vector3(65, 0, -35),
       },
       {
         id: 'chess-3d',
@@ -149,10 +151,10 @@ export class LoungeWorld {
         category: 'Tabletop',
         status: 'Planned',
         icon: '♟️',
-        position: new THREE.Vector3(-22, 0, 28),
+        position: new THREE.Vector3(-75, 0, 45),
         color: 0xf59e0b,
-        triggerRadius: 14.0,
-        entrancePosition: new THREE.Vector3(-17, 0, 28),
+        triggerRadius: 16.0,
+        entrancePosition: new THREE.Vector3(-65, 0, 45),
       },
       {
         id: 'tower-stacker',
@@ -160,10 +162,10 @@ export class LoungeWorld {
         category: 'Arcade',
         status: 'In Development',
         icon: '🧱',
-        position: new THREE.Vector3(22, 0, -8),
+        position: new THREE.Vector3(-35, 0, -80),
         color: 0x10b981,
-        triggerRadius: 14.0,
-        entrancePosition: new THREE.Vector3(17, 0, -8),
+        triggerRadius: 16.0,
+        entrancePosition: new THREE.Vector3(-35, 0, -70),
       },
       {
         id: 'air-hockey',
@@ -171,10 +173,10 @@ export class LoungeWorld {
         category: 'Sports',
         status: 'In Development',
         icon: '🏒',
-        position: new THREE.Vector3(22, 0, 10),
+        position: new THREE.Vector3(35, 0, -80),
         color: 0x38bdf8,
-        triggerRadius: 14.0,
-        entrancePosition: new THREE.Vector3(17, 0, 10),
+        triggerRadius: 16.0,
+        entrancePosition: new THREE.Vector3(35, 0, -70),
       },
       {
         id: 'bowling',
@@ -182,10 +184,10 @@ export class LoungeWorld {
         category: 'Sports',
         status: 'Planned',
         icon: '🎳',
-        position: new THREE.Vector3(22, 0, 28),
+        position: new THREE.Vector3(75, 0, 45),
         color: 0xa855f7,
-        triggerRadius: 14.0,
-        entrancePosition: new THREE.Vector3(17, 0, 28),
+        triggerRadius: 16.0,
+        entrancePosition: new THREE.Vector3(65, 0, 45),
       },
       {
         id: 'pool-8ball',
@@ -193,10 +195,10 @@ export class LoungeWorld {
         category: 'Sports',
         status: 'Planned',
         icon: '🎱',
-        position: new THREE.Vector3(0, 0, 38),
+        position: new THREE.Vector3(0, 0, -125),
         color: 0x059669,
-        triggerRadius: 14.0,
-        entrancePosition: new THREE.Vector3(0, 0, 32),
+        triggerRadius: 16.0,
+        entrancePosition: new THREE.Vector3(0, 0, -114),
       },
     ];
   }
@@ -240,6 +242,7 @@ export class LoungeWorld {
 
     this.spawnEntities();
     this.buildCentralPlaza();
+    this.buildWelcomeBillboard();
     this.buildGameBuildings();
     this.buildVoxelClouds();
     this.npcManager = new NPCManager(this.scene);
@@ -507,22 +510,35 @@ export class LoungeWorld {
       headphoneColor: 0xf43f5e,
     });
     this.avatar.group.position.copy(this.playerPosition);
+    this.avatar.group.rotation.y = -Math.PI / 4;
     // Soft personal illumination light around avatar so walking on foot at night is never dark
     const avatarAura = new THREE.PointLight(0x38bdf8, 1.2, 14, 1.2);
     avatarAura.position.set(0, 1.5, 0);
     this.avatar.group.add(avatarAura);
     this.scene.add(this.avatar.group);
 
+    // Park sports car on the scenic roadside shoulder beside the player
     this.playerCar = new VoxelVehicle(0x00f0ff);
-    this.playerCar.group.position.set(3.5, 0, 10);
+    this.playerCar.group.position.set(3.6, 0, 160.0);
+    this.playerCar.group.rotation.set(0, 0, 0);
     this.scene.add(this.playerCar.group);
 
     const ringGeo = new THREE.RingGeometry(2.4, 2.7, 32);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
     this.carProximityRing = new THREE.Mesh(ringGeo, ringMat);
     this.carProximityRing.rotation.x = -Math.PI / 2;
-    this.carProximityRing.position.set(3.5, 0.04, 10);
+    this.carProximityRing.position.set(3.6, 0.04, 160.0);
     this.scene.add(this.carProximityRing);
+
+    // Initialize cinematic 3/4 title screen camera framing on very first frame
+    const initialCamOffset = new THREE.Vector3(
+      Math.sin(this.yaw) * this.cameraDistance * Math.cos(this.pitch),
+      this.cameraHeight + Math.sin(this.pitch) * this.cameraDistance,
+      Math.cos(this.yaw) * this.cameraDistance * Math.cos(this.pitch)
+    );
+    this.camera.position.copy(this.playerPosition).add(initialCamOffset);
+    this._camTarget.copy(this.playerPosition).add(new THREE.Vector3(0, 1.3, 0));
+    this.camera.lookAt(this._camTarget);
   }
 
   private buildCentralPlaza() {
@@ -627,10 +643,10 @@ export class LoungeWorld {
 
     // 4. Direction Signpost Obelisks
     const directions = [
-      { x: 0, z: 15.0, rotY: 0, label: '⬆ NORTH: WWE COLOSSEUM' },
-      { x: -15.0, z: 0, rotY: Math.PI / 2, label: '⬅ WEST: CYBER ARCADE' },
-      { x: 15.0, z: 0, rotY: -Math.PI / 2, label: '➡ EAST: CONNECT 4 ARENA' },
-      { x: 0, z: -15.0, rotY: Math.PI, label: '⬇ SOUTH: CHESS & LEISURE' },
+      { x: 0, z: 18.5, rotY: 0, label: '⬆ NORTH: WWE COLOSSEUM' },
+      { x: -18.5, z: 0, rotY: Math.PI / 2, label: '⬅ WEST: CYBER ARCADE' },
+      { x: 18.5, z: 0, rotY: -Math.PI / 2, label: '➡ EAST: CONNECT 4 ARENA' },
+      { x: 0, z: -18.5, rotY: Math.PI, label: '⬇ SOUTH: CHESS & LEISURE' },
     ];
     directions.forEach((dir) => {
       const post = new THREE.Group();
@@ -669,6 +685,159 @@ export class LoungeWorld {
     this.scene.add(plazaGroup);
   }
 
+  /**
+   * Builds the cinematic Grand Highway Welcome Billboard gantry framing the player spawn
+   */
+  private buildWelcomeBillboard() {
+    const gantry = new THREE.Group();
+    gantry.position.set(0, 0, 180.0);
+
+    const metalMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.45,
+      metalness: 0.85,
+    });
+    const accentMat = new THREE.MeshStandardMaterial({
+      color: 0x0ea5e9,
+      emissive: 0x0284c7,
+      emissiveIntensity: 0.9,
+      roughness: 0.3,
+    });
+
+    // 1. Dual Gantry Columns
+    const colGeo = new THREE.BoxGeometry(0.7, 7.4, 0.7);
+    const leftCol = new THREE.Mesh(colGeo, metalMat);
+    leftCol.position.set(-8.5, 3.7, 0);
+    leftCol.castShadow = true;
+
+    const rightCol = new THREE.Mesh(colGeo, metalMat);
+    rightCol.position.set(8.5, 3.7, 0);
+    rightCol.castShadow = true;
+    gantry.add(leftCol, rightCol);
+
+    // Concrete Footing Pedestals
+    const padGeo = new THREE.BoxGeometry(1.4, 0.6, 1.4);
+    const padMat = new THREE.MeshStandardMaterial({ color: 0x475569, roughness: 0.9 });
+    const leftPad = new THREE.Mesh(padGeo, padMat);
+    leftPad.position.set(-8.5, 0.3, 0);
+    const rightPad = new THREE.Mesh(padGeo, padMat);
+    rightPad.position.set(8.5, 0.3, 0);
+    gantry.add(leftPad, rightPad);
+
+    // Overhead Steel Truss Beam
+    const beamGeo = new THREE.BoxGeometry(18.2, 0.8, 0.9);
+    const beam = new THREE.Mesh(beamGeo, metalMat);
+    beam.position.set(0, 6.8, 0);
+    gantry.add(beam);
+
+    // Neon Light Strips
+    const neonGeo = new THREE.BoxGeometry(18.0, 0.08, 0.08);
+    const neonTop = new THREE.Mesh(neonGeo, accentMat);
+    neonTop.position.set(0, 7.25, -0.46);
+    const neonBottom = new THREE.Mesh(neonGeo, accentMat);
+    neonBottom.position.set(0, 6.35, -0.46);
+    gantry.add(neonTop, neonBottom);
+
+    // 2. High-Resolution Welcome Billboard Canvas Texture
+    const canvas = document.createElement('canvas');
+    canvas.width = 1024;
+    canvas.height = 420;
+    const ctx = canvas.getContext('2d');
+    if (ctx) {
+      // Dark cyber-metallic gradient background
+      const bgGrad = ctx.createLinearGradient(0, 0, 1024, 420);
+      bgGrad.addColorStop(0, '#060b14');
+      bgGrad.addColorStop(0.5, '#0f172a');
+      bgGrad.addColorStop(1, '#060b14');
+      ctx.fillStyle = bgGrad;
+      ctx.fillRect(0, 0, 1024, 420);
+
+      // Glowing Neon Cyan Border
+      ctx.strokeStyle = '#00f0ff';
+      ctx.lineWidth = 10;
+      ctx.strokeRect(16, 16, 992, 388);
+
+      // Inner Gold Accent Trim
+      ctx.strokeStyle = '#f59e0b';
+      ctx.lineWidth = 3;
+      ctx.strokeRect(28, 28, 968, 364);
+
+      // Decorative Corner Brackets
+      ctx.fillStyle = '#00f0ff';
+      ctx.fillRect(10, 10, 52, 10);
+      ctx.fillRect(10, 10, 10, 52);
+      ctx.fillRect(962, 10, 52, 10);
+      ctx.fillRect(1004, 10, 10, 52);
+      ctx.fillRect(10, 400, 52, 10);
+      ctx.fillRect(10, 358, 10, 52);
+      ctx.fillRect(962, 400, 52, 10);
+      ctx.fillRect(1004, 358, 10, 52);
+
+      // Top Tagline
+      ctx.fillStyle = '#38bdf8';
+      ctx.font = 'bold 24px sans-serif';
+      ctx.textAlign = 'center';
+      ctx.fillText('✦   OMNIPLAY 3D OPEN WORLD   ✦', 512, 78);
+
+      // Giant Glowing Center Title
+      const textGrad = ctx.createLinearGradient(0, 100, 0, 185);
+      textGrad.addColorStop(0, '#ffffff');
+      textGrad.addColorStop(0.4, '#fef08a');
+      textGrad.addColorStop(1, '#f59e0b');
+      ctx.fillStyle = textGrad;
+      ctx.font = '900 62px sans-serif';
+      ctx.shadowColor = 'rgba(245, 158, 11, 0.8)';
+      ctx.shadowBlur = 24;
+      ctx.fillText('WELCOME TO OMNIPLAY 3D', 512, 175);
+      ctx.shadowBlur = 0;
+
+      // Subtitle
+      ctx.fillStyle = '#cbd5e1';
+      ctx.font = '600 25px sans-serif';
+      ctx.fillText('SCENIC HIGHWAYS  •  DRIFT RACING  •  ARCADE METAVERSE', 512, 242);
+
+      // Lower Interaction Badge
+      ctx.fillStyle = 'rgba(0, 240, 255, 0.16)';
+      ctx.beginPath();
+      ctx.roundRect(110, 286, 804, 76, 20);
+      ctx.fill();
+      ctx.strokeStyle = '#00f0ff';
+      ctx.lineWidth = 2.5;
+      ctx.stroke();
+
+      ctx.fillStyle = '#ffffff';
+      ctx.font = 'bold 26px monospace';
+      ctx.fillText('[F] ENTER & DRIVE SPORTS CAR    •    [W A S D] EXPLORE', 512, 335);
+    }
+
+    const billboardTex = new THREE.CanvasTexture(canvas);
+    billboardTex.anisotropy = 8;
+    const boardMat = new THREE.MeshBasicMaterial({ map: billboardTex });
+    const boardGeo = new THREE.PlaneGeometry(13.8, 5.2);
+
+    // Front billboard facing South (seen from initial spawn looking North)
+    const boardFront = new THREE.Mesh(boardGeo, boardMat);
+    boardFront.position.set(0, 4.2, -0.46);
+    gantry.add(boardFront);
+
+    // Downward spotlights
+    const gantrySpot1 = new THREE.SpotLight(0x00f0ff, 3.5, 24, Math.PI / 4, 0.4);
+    gantrySpot1.position.set(-4.5, 6.4, 0);
+    const target1 = new THREE.Object3D();
+    target1.position.set(-4.5, 0, -8);
+    gantry.add(gantrySpot1, target1);
+    gantrySpot1.target = target1;
+
+    const gantrySpot2 = new THREE.SpotLight(0xf59e0b, 3.5, 24, Math.PI / 4, 0.4);
+    gantrySpot2.position.set(4.5, 6.4, 0);
+    const target2 = new THREE.Object3D();
+    target2.position.set(4.5, 0, -8);
+    gantry.add(gantrySpot2, target2);
+    gantrySpot2.target = target2;
+
+    this.scene.add(gantry);
+  }
+
   private buildGameBuildings() {
     this.stationObjects = [];
 
@@ -677,91 +846,203 @@ export class LoungeWorld {
       group.position.copy(st.position);
 
       if (st.id === 'wwe-fighters') {
-        const arenaMat = new THREE.MeshStandardMaterial({
-          color: 0x0f172a,
-          roughness: 0.4,
-          metalness: 0.7,
+        // --- 1. WWE WRESTLECOLOSSEUM (Grand Roman-Cyber Arena) ---
+        // Tiered Sandstone/Limestone Outer Colosseum Wall (Off-white / cream marble)
+        const arenaWallMat = new THREE.MeshStandardMaterial({
+          color: 0xf1f5f9,
+          roughness: 0.65,
+          metalness: 0.15,
         });
-        const stadium = new THREE.Mesh(new THREE.CylinderGeometry(9, 10.5, 4.5, 32), arenaMat);
-        stadium.position.y = 2.25;
+        const stadium = new THREE.Mesh(new THREE.CylinderGeometry(9.2, 10.8, 5.2, 36), arenaWallMat);
+        stadium.position.y = 2.6;
         stadium.castShadow = true;
+        stadium.receiveShadow = true;
         group.add(stadium);
 
+        // Dark Granite Lower Foundation Base
+        const baseMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+        const base = new THREE.Mesh(new THREE.CylinderGeometry(11.2, 11.5, 0.8, 36), baseMat);
+        base.position.y = 0.4;
+        base.receiveShadow = true;
+        group.add(base);
+
+        // Gold Championship Upper Cornice Ring
+        const goldMat = new THREE.MeshStandardMaterial({
+          color: 0xf59e0b,
+          roughness: 0.25,
+          metalness: 0.9,
+          emissive: 0xd97706,
+          emissiveIntensity: 0.4,
+        });
+        const crown = new THREE.Mesh(new THREE.CylinderGeometry(9.5, 9.5, 0.45, 36), goldMat);
+        crown.position.y = 5.3;
+        group.add(crown);
+
+        // Grand Crimson Illuminated Entrance Portal Arch
         const portal = new THREE.Mesh(
-          new THREE.BoxGeometry(4.5, 3.8, 2),
-          new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0x9f1239, emissiveIntensity: 0.8 })
+          new THREE.BoxGeometry(5.2, 4.4, 2.4),
+          new THREE.MeshStandardMaterial({
+            color: 0xf43f5e,
+            emissive: 0xbe123c,
+            emissiveIntensity: 0.85,
+            roughness: 0.2,
+          })
         );
-        portal.position.set(0, 1.9, 9.5);
+        portal.position.set(0, 2.2, 9.6);
         group.add(portal);
 
         // Glowing red neon entrance ring on ground
-        const entryRingGeo = new THREE.RingGeometry(2.2, 2.7, 32);
+        const entryRingGeo = new THREE.RingGeometry(2.4, 3.0, 36);
         const entryRingMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide });
         const entryRing = new THREE.Mesh(entryRingGeo, entryRingMat);
         entryRing.rotation.x = -Math.PI / 2;
-        entryRing.position.set(0, 0.05, 9.5);
+        entryRing.position.set(0, 0.05, 9.6);
         group.add(entryRing);
 
-        const spot = new THREE.SpotLight(0xf43f5e, 5, 40, Math.PI / 4);
-        spot.position.set(0, 16, 0);
-        group.add(spot);
+        // Dramatic Arena Sky Searchlights
+        const spot1 = new THREE.SpotLight(0xf43f5e, 5.5, 45, Math.PI / 4, 0.3);
+        spot1.position.set(-5, 14, 0);
+        group.add(spot1);
+        const spot2 = new THREE.SpotLight(0xf59e0b, 5.5, 45, Math.PI / 4, 0.3);
+        spot2.position.set(5, 14, 0);
+        group.add(spot2);
       } else {
-        const bldg = new THREE.Mesh(
-          new THREE.BoxGeometry(8, 7, 8),
-          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.8 })
-        );
-        bldg.position.y = 3.5;
+        // --- 2. ARCHITECTURAL ARCADE & LEISURE PAVILIONS ---
+        // Clean Modern Facade (Off-white / soft light architectural stone - NO PITCH BLACK CUBES)
+        const wallMat = new THREE.MeshStandardMaterial({
+          color: 0xf8fafc,
+          roughness: 0.6,
+          metalness: 0.1,
+        });
+        const bldg = new THREE.Mesh(new THREE.BoxGeometry(8.6, 7.2, 8.6), wallMat);
+        bldg.position.y = 3.6;
         bldg.castShadow = true;
+        bldg.receiveShadow = true;
         group.add(bldg);
 
-        const glass = new THREE.Mesh(
-          new THREE.BoxGeometry(6, 4.5, 0.2),
-          new THREE.MeshBasicMaterial({ color: st.color, transparent: true, opacity: 0.55 })
-        );
-        glass.position.set(0, 2.8, 4.01);
+        // Dark Granite Lower Plinth Foundation
+        const plinthMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.75 });
+        const plinth = new THREE.Mesh(new THREE.BoxGeometry(9.2, 0.8, 9.2), plinthMat);
+        plinth.position.y = 0.4;
+        group.add(plinth);
+
+        // Large Panoramic Tinted Glass Storefront Window with Interior Warm Illumination
+        const glassMat = new THREE.MeshStandardMaterial({
+          color: st.color,
+          roughness: 0.1,
+          metalness: 0.85,
+          transparent: true,
+          opacity: 0.65,
+        });
+        const glass = new THREE.Mesh(new THREE.BoxGeometry(6.4, 4.2, 0.3), glassMat);
+        glass.position.set(0, 2.6, 4.35);
         group.add(glass);
 
-        // Entrance ring
-        const ringGeo = new THREE.RingGeometry(1.8, 2.2, 24);
+        // Cantilevered Architectural Roof Canopy with Color-Coded Neon Trim
+        const canopyMat = new THREE.MeshStandardMaterial({
+          color: 0x0f172a,
+          roughness: 0.3,
+          metalness: 0.7,
+        });
+        const canopy = new THREE.Mesh(new THREE.BoxGeometry(9.4, 0.6, 9.4), canopyMat);
+        canopy.position.y = 7.3;
+        group.add(canopy);
+
+        // Neon Roof Trim glowing in Station Theme Color
+        const neonTrimMat = new THREE.MeshBasicMaterial({ color: st.color });
+        const neonTrim = new THREE.Mesh(new THREE.BoxGeometry(9.6, 0.12, 9.6), neonTrimMat);
+        neonTrim.position.y = 7.62;
+        group.add(neonTrim);
+
+        // Decorative Entrance Canopy Porch
+        const porch = new THREE.Mesh(new THREE.BoxGeometry(4.2, 0.3, 2.0), canopyMat);
+        porch.position.set(0, 4.8, 5.2);
+        const porchNeon = new THREE.Mesh(new THREE.BoxGeometry(4.3, 0.08, 0.08), neonTrimMat);
+        porchNeon.position.set(0, 4.95, 6.2);
+        group.add(porch, porchNeon);
+
+        // Glowing Station Entrance Ring on Ground
+        const ringGeo = new THREE.RingGeometry(2.0, 2.5, 32);
         const ringMat = new THREE.MeshBasicMaterial({ color: st.color, side: THREE.DoubleSide });
         const ringMesh = new THREE.Mesh(ringGeo, ringMat);
         ringMesh.rotation.x = -Math.PI / 2;
-        ringMesh.position.set(0, 0.05, 4.5);
+        ringMesh.position.set(0, 0.05, 5.2);
         group.add(ringMesh);
+
+        // Warm Interior Storefront Glow Light
+        const interiorLight = new THREE.PointLight(st.color, 2.0, 10);
+        interiorLight.position.set(0, 3.2, 3.0);
+        group.add(interiorLight);
       }
 
-      // Billboard
+      // 3. Station Overhead Billboard Sign with Clear Playable Badge
       const canvas = document.createElement('canvas');
-      canvas.width = 256;
-      canvas.height = 128;
+      canvas.width = 384;
+      canvas.height = 192;
       const ctx = canvas.getContext('2d')!;
 
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.9)';
-      ctx.strokeStyle = st.status === 'Playable' ? '#00f0ff' : '#475569';
-      ctx.lineWidth = 4;
+      // Background card with glassmorphism gradient
+      const bgGrad = ctx.createLinearGradient(0, 0, 384, 192);
+      bgGrad.addColorStop(0, '#090d16');
+      bgGrad.addColorStop(1, '#1e293b');
+      ctx.fillStyle = bgGrad;
       ctx.beginPath();
-      ctx.roundRect(10, 10, 236, 108, 24);
+      ctx.roundRect(8, 8, 368, 176, 24);
       ctx.fill();
+
+      // Border matching station status / theme
+      ctx.strokeStyle = st.status === 'Playable' ? '#00f0ff' : '#64748b';
+      ctx.lineWidth = 4;
       ctx.stroke();
 
-      ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 22px sans-serif';
-      ctx.textAlign = 'center';
-      ctx.fillText(st.title, 128, 55);
-
-      ctx.fillStyle = st.status === 'Playable' ? '#10b981' : '#94a3b8';
+      // Station Category Tag
+      ctx.fillStyle = '#94a3b8';
       ctx.font = 'bold 16px sans-serif';
-      ctx.fillText(st.status === 'Playable' ? '● PLAY NOW' : 'COMING SOON', 128, 90);
+      ctx.textAlign = 'center';
+      ctx.fillText(st.category.toUpperCase(), 192, 45);
+
+      // Station Title
+      ctx.fillStyle = '#ffffff';
+      ctx.font = '900 24px sans-serif';
+      ctx.fillText(st.title, 192, 85);
+
+      // Playable Status Pill Badge
+      if (st.status === 'Playable') {
+        ctx.fillStyle = 'rgba(16, 185, 129, 0.2)';
+        ctx.beginPath();
+        ctx.roundRect(92, 114, 200, 44, 22);
+        ctx.fill();
+        ctx.strokeStyle = '#10b981';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#10b981';
+        ctx.font = 'bold 18px sans-serif';
+        ctx.fillText('● PLAY NOW', 192, 142);
+      } else {
+        ctx.fillStyle = 'rgba(245, 158, 11, 0.15)';
+        ctx.beginPath();
+        ctx.roundRect(82, 114, 220, 44, 22);
+        ctx.fill();
+        ctx.strokeStyle = '#f59e0b';
+        ctx.lineWidth = 2;
+        ctx.stroke();
+
+        ctx.fillStyle = '#f59e0b';
+        ctx.font = 'bold 16px sans-serif';
+        ctx.fillText(st.status.toUpperCase(), 192, 142);
+      }
 
       const billboardTex = new THREE.CanvasTexture(canvas);
+      billboardTex.anisotropy = 4;
       const billboard = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.6, 1.8),
+        new THREE.PlaneGeometry(4.4, 2.2),
         new THREE.MeshBasicMaterial({ map: billboardTex, transparent: true })
       );
       if (st.id === 'wwe-fighters') {
-        billboard.position.set(0, 4.6, 10.6); // Position directly over entrance arch!
+        billboard.position.set(0, 5.2, 10.6); // Position directly over entrance arch!
       } else {
-        billboard.position.set(0, 6.2, 4.2);
+        billboard.position.set(0, 6.8, 5.4);
       }
       billboard.name = 'billboard';
       group.add(billboard);
@@ -774,11 +1055,18 @@ export class LoungeWorld {
   public toggleDriveMode() {
     if (this.isDriving) {
       this.isDriving = false;
+      this.isAutodrive = false;
+      this.activeAutodriveLane = null;
       soundEngine.stopCarEngine();
       this.avatar.setSittingPose(false);
       this.scene.add(this.avatar.group);
 
-      const exitPos = this.playerCar.group.position.clone().add(new THREE.Vector3(-2.6, 0, 0));
+      // Rotate vehicle exit offset by vehicle yaw so player always exits to the driver side
+      const localExit = new THREE.Vector3(-2.2, 0, 0).applyAxisAngle(
+        THREE.Object3D.DEFAULT_UP,
+        this.playerCar.group.rotation.y
+      );
+      const exitPos = this.playerCar.group.position.clone().add(localExit);
       this.playerPosition.copy(exitPos);
       this.avatar.group.position.copy(this.playerPosition);
       this.avatar.group.visible = true;
@@ -792,7 +1080,8 @@ export class LoungeWorld {
       this.isDriving = true;
       soundEngine.startCarEngine();
       this.avatar.setSittingPose(true);
-      this.avatar.group.position.set(0, 0.35, -0.4);
+      this.avatar.group.rotation.set(0, 0, 0);
+      this.avatar.group.position.set(0, 0.28, -0.15);
       this.playerCar.group.add(this.avatar.group);
 
       if (this.vehiclePhysics) {
@@ -831,7 +1120,14 @@ export class LoungeWorld {
     }
     if (e.code === 'KeyC' && this.isDriving) {
       this.isAutodrive = !this.isAutodrive;
+      if (!this.isAutodrive) {
+        this.activeAutodriveLane = null;
+      }
       soundEngine.playPlace(this.isAutodrive ? 'O' : 'X');
+      return;
+    }
+    if (e.code === 'KeyR' && this.isDriving) {
+      this.resetCarToRoad();
       return;
     }
 
@@ -974,6 +1270,227 @@ export class LoungeWorld {
     this.checkProximity();
   }
 
+  /**
+   * Aggregates all dynamically streamed chunk lanes plus permanent highway spines
+   */
+  public getAllRoadLanes(): WorldRoadLane[] {
+    const lanes: WorldRoadLane[] = [];
+    if (this.trafficManager) {
+      lanes.push(...this.trafficManager.extractWorldLanes());
+    }
+
+    // Permanent Grand Highway lanes (from Z = -280 to Z = +360)
+    lanes.push({
+      id: 'permanent-highway-south',
+      worldStart: new THREE.Vector3(4.4, 0.02, -280),
+      worldEnd: new THREE.Vector3(4.4, 0.02, 360),
+      direction: new THREE.Vector3(0, 0, 1),
+      speedLimit: 60,
+      length: 640,
+    });
+    lanes.push({
+      id: 'permanent-highway-north',
+      worldStart: new THREE.Vector3(-4.4, 0.02, 360),
+      worldEnd: new THREE.Vector3(-4.4, 0.02, -280),
+      direction: new THREE.Vector3(0, 0, -1),
+      speedLimit: 60,
+      length: 640,
+    });
+
+    // Permanent Cross Avenues at Z = 0
+    lanes.push({
+      id: 'permanent-avenue-east',
+      worldStart: new THREE.Vector3(-280, 0.02, 3.5),
+      worldEnd: new THREE.Vector3(280, 0.02, 3.5),
+      direction: new THREE.Vector3(1, 0, 0),
+      speedLimit: 45,
+      length: 560,
+    });
+    lanes.push({
+      id: 'permanent-avenue-west',
+      worldStart: new THREE.Vector3(280, 0.02, -3.5),
+      worldEnd: new THREE.Vector3(-280, 0.02, -3.5),
+      direction: new THREE.Vector3(-1, 0, 0),
+      speedLimit: 45,
+      length: 560,
+    });
+
+    return lanes;
+  }
+
+  public resetCarToRoad() {
+    if (!this.playerCar) return;
+    const carPos = this.playerCar.group.position;
+    const allLanes = this.getAllRoadLanes();
+
+    let targetX = 4.4;
+    let targetZ = Number.isFinite(carPos.z) ? carPos.z : 0;
+    let targetYaw = 0;
+
+    // Find nearest road lane centerline
+    if (allLanes.length > 0) {
+      let nearestDist = Infinity;
+      for (const lane of allLanes) {
+        const toCar = new THREE.Vector3().subVectors(carPos, lane.worldStart);
+        const t = Math.max(0, Math.min(lane.length, toCar.dot(lane.direction)));
+        const proj = lane.worldStart.clone().addScaledVector(lane.direction, t);
+        const d = carPos.distanceTo(proj);
+        if (d < nearestDist) {
+          nearestDist = d;
+          targetX = proj.x;
+          targetZ = proj.z;
+          targetYaw = Math.atan2(lane.direction.x, lane.direction.z);
+        }
+      }
+    }
+
+    if (this.vehiclePhysics) {
+      this.vehiclePhysics.setPosition(targetX, 0, targetZ, targetYaw);
+    }
+    this.playerCar.group.position.set(targetX, 0, targetZ);
+    this.playerCar.group.rotation.set(0, targetYaw, 0);
+    this.playerCar.speed = 0;
+    this.activeAutodriveLane = null;
+    soundEngine.playWhoosh();
+  }
+
+  /**
+   * Road-Aware Autonomous Driving System
+   * Detects the nearest active road lane, follows road curves and intersections,
+   * uses Pure Pursuit lookahead path tracking, and prevents circular runaway.
+   */
+  private calculateAutodriveControls(): { throttle: number; steer: number } {
+    const carPos = this.playerCar.group.position;
+    const carRot = this.playerCar.group.rotation.y;
+    const currentSpeed = this.vehiclePhysics ? this.vehiclePhysics.speed : this.playerCar.speed;
+
+    // Car forward direction vector in world space (+Z rotated by carRot)
+    const carForward = new THREE.Vector3(Math.sin(carRot), 0, Math.cos(carRot));
+
+    const allLanes = this.getAllRoadLanes();
+    if (allLanes.length === 0) {
+      return { throttle: 0.5, steer: 0 };
+    }
+
+    // Helper to test if a lane is valid and get progress/distance
+    const evaluateLane = (l: WorldRoadLane) => {
+      const toCar = new THREE.Vector3().subVectors(carPos, l.worldStart);
+      const projDist = toCar.dot(l.direction);
+      const clampedProj = Math.max(0, Math.min(l.length, projDist));
+      const projPoint = l.worldStart.clone().addScaledVector(l.direction, clampedProj);
+      const lateralDist = carPos.distanceTo(projPoint);
+      const headingAlign = carForward.dot(l.direction);
+      return { projDist, clampedProj, projPoint, lateralDist, headingAlign };
+    };
+
+    // 1. Maintain or acquire active road lane
+    let lane = this.activeAutodriveLane;
+
+    if (lane) {
+      const evalCurrent = evaluateLane(lane);
+      // If we traversed past the end of this lane (or are excessively off-track > 18m), find next continuous lane
+      if (evalCurrent.projDist >= lane.length - 3.5 || evalCurrent.lateralDist > 18.0) {
+        const endPoint = lane.worldEnd;
+        const candidates = allLanes.filter((cand) => {
+          if (cand.id === lane!.id) return false;
+          return cand.worldStart.distanceTo(endPoint) < 5.0;
+        });
+
+        if (candidates.length > 0) {
+          // Prefer straight-ahead continuation
+          const straight = candidates.find((c) => c.direction.dot(lane!.direction) > 0.7);
+          lane = straight || candidates[Math.floor(Math.random() * candidates.length)];
+          this.activeAutodriveLane = lane;
+        } else {
+          lane = null; // Re-evaluate nearest lane
+        }
+      }
+    }
+
+    // If no active lane, find the best road lane on the entire map
+    if (!lane) {
+      let bestLane: WorldRoadLane | null = null;
+      let lowestScore = Infinity;
+
+      for (const candidate of allLanes) {
+        const { lateralDist, headingAlign, projDist } = evaluateLane(candidate);
+        if (projDist >= -8 && projDist <= candidate.length + 8) {
+          // Weighted score: distance penalty + alignment reward
+          const score = lateralDist - headingAlign * 5.5;
+          if (score < lowestScore) {
+            lowestScore = score;
+            bestLane = candidate;
+          }
+        }
+      }
+
+      lane = bestLane || allLanes[0];
+      this.activeAutodriveLane = lane;
+    }
+
+    // 2. Pure Pursuit Lookahead Target Point on the Road Lane
+    const { clampedProj } = evaluateLane(lane);
+    const lookaheadDist = Math.max(7.0, Math.min(16.0, 5.0 + Math.abs(currentSpeed) * 0.35));
+    const targetProgress = clampedProj + lookaheadDist;
+
+    let targetPoint: THREE.Vector3;
+    if (targetProgress <= lane.length) {
+      targetPoint = lane.worldStart.clone().addScaledVector(lane.direction, targetProgress);
+    } else {
+      const overflow = targetProgress - lane.length;
+      const connected = allLanes.find(
+        (cand) => cand.id !== lane!.id && cand.worldStart.distanceTo(lane!.worldEnd) < 5.0
+      );
+      if (connected) {
+        targetPoint = connected.worldStart.clone().addScaledVector(connected.direction, Math.min(connected.length, overflow));
+      } else {
+        targetPoint = lane.worldEnd.clone().addScaledVector(lane.direction, overflow);
+      }
+    }
+
+    // 3. Pure Pursuit Curvature Calculation in Vehicle Local Coordinates
+    const deltaX = targetPoint.x - carPos.x;
+    const deltaZ = targetPoint.z - carPos.z;
+
+    const cosR = Math.cos(carRot);
+    const sinR = Math.sin(carRot);
+    const localX = deltaX * cosR - deltaZ * sinR;
+    const localZ = deltaX * sinR + deltaZ * cosR;
+
+    const lookDistSq = Math.max(1.0, localX * localX + localZ * localZ);
+    // Curvature kappa = 2 * localX / (L_d^2)
+    const curvature = (2.0 * localX) / lookDistSq;
+
+    // Positive steer turns RIGHT (since positive steer in VehiclePhysics turns right)
+    let steer = Math.max(-0.65, Math.min(0.65, curvature * 3.8));
+
+    // 4. Smooth Throttle & Obstacle Braking
+    let throttle = 0.85;
+
+    // Reduce speed when executing sharper turns
+    if (Math.abs(steer) > 0.32) {
+      throttle = 0.42;
+    }
+
+    // Traffic Car Proximity Sensing: Brake if another traffic car is directly ahead in our lane
+    if (this.trafficManager && this.trafficManager.vehicles.length > 0) {
+      for (const tv of this.trafficManager.vehicles) {
+        if (tv.isDespawned) continue;
+        const toTv = tv.group.position.clone().sub(carPos);
+        const forwardDist = toTv.dot(carForward);
+        const lateralDist = Math.abs(toTv.x * cosR - toTv.z * sinR);
+
+        if (forwardDist > 0 && forwardDist < 16.0 && lateralDist < 3.2) {
+          // Obstacle ahead! Apply deceleration or brake
+          throttle = forwardDist < 8.0 ? -0.8 : 0.0;
+          break;
+        }
+      }
+    }
+
+    return { throttle, steer };
+  }
+
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     const delta = Math.min(this.clock.getDelta(), 0.05);
@@ -1040,10 +1557,9 @@ export class LoungeWorld {
     if (this.keys.right || this.virtualJoystick.x > 0.2) steer = 1;
 
     if (this.isAutodrive) {
-      throttle = 1;
-      const currentX = this.playerCar.group.position.x;
-      const targetX = 4.4;
-      steer = Math.max(-0.35, Math.min(0.35, (targetX - currentX) * 0.18));
+      const auto = this.calculateAutodriveControls();
+      throttle = auto.throttle;
+      steer = auto.steer;
     }
 
     if (this.vehiclePhysics) {
@@ -1059,6 +1575,7 @@ export class LoungeWorld {
       this.playerCar.maxSpeed = this.vehiclePhysics.isBoosting
         ? this.vehiclePhysics.boostSpeed
         : this.vehiclePhysics.maxSpeed;
+      this.playerCar.updateWheelVisuals(delta, this.vehiclePhysics.speed, this.vehiclePhysics.steerAngle);
       this.playerCar.updateDriftSmoke(delta, this.vehiclePhysics.isDrifting);
       this.playerCar.setBrakingState(throttle < 0 || this.keys.handbrake);
     } else {
@@ -1102,10 +1619,13 @@ export class LoungeWorld {
       -Math.cos(carRot) * followDist
     );
 
-    // Smooth trailing chase camera interpolation (AAA feel)
+    // Smooth, frame-rate independent trailing chase camera interpolation (AAA feel without chord-cutting or jitter)
     const targetCamPos = carPos.clone().add(camOffset);
-    this.camera.position.lerp(targetCamPos, Math.min(1.0, delta * 9.0));
-    this._camTarget.lerp(carPos.clone().add(new THREE.Vector3(0, 1.3, 0)), Math.min(1.0, delta * 12.0));
+    const speedRatioCam = Math.min(1.0, Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
+    const camLerpRate = 9.0 + speedRatioCam * 4.0;
+    const camAlpha = 1.0 - Math.exp(-camLerpRate * delta);
+    this.camera.position.lerp(targetCamPos, camAlpha);
+    this._camTarget.lerp(carPos.clone().add(new THREE.Vector3(0, 1.3, 0)), camAlpha);
     this.camera.lookAt(this._camTarget);
   }
 
@@ -1213,6 +1733,8 @@ export class LoungeWorld {
   }
 
   public destroy() {
+    soundEngine.stopCarEngine();
+    soundEngine.setTireScreech(false);
     if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
