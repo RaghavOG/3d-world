@@ -36,7 +36,7 @@ export const CATALOG: GameInfo[] = [
     title: '3D Connect 4',
     category: 'Tabletop',
     difficulty: 'Easy',
-    status: 'In Development',
+    status: 'Playable',
     description: 'Vertical wooden rack with gravity-dropping checkers and tactical AI.',
     icon: '🔴🟡',
   },

@@ -5,6 +5,7 @@ import { Navbar } from '@/components/Navbar';
 import { WorldCanvas } from '@/components/WorldCanvas';
 import { GameCanvas } from '@/components/GameCanvas';
 import { WWECombatCanvas } from '@/components/WWECombatCanvas';
+import { Connect4Canvas } from '@/components/Connect4Canvas';
 import { GameSelectorModal } from '@/components/GameSelectorModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { GameId } from '@/lib/types';
@@ -30,6 +31,7 @@ export default function Home() {
   const getGameTitle = () => {
     if (viewMode === 'world') return '3D City & Drive';
     if (activeGameId === 'wwe-fighters') return '3D WWE Fighters';
+    if (activeGameId === 'connect4-3d') return '3D Connect 4';
     if (activeGameId === 'tictactoe-3d') return '3D Tic-Tac-Toe';
     return '3D Game Arena';
   };
@@ -65,6 +67,8 @@ export default function Home() {
           {/* Conditional Game Arena */}
           {activeGameId === 'wwe-fighters' ? (
             <WWECombatCanvas />
+          ) : activeGameId === 'connect4-3d' ? (
+            <Connect4Canvas />
           ) : (
             <GameCanvas />
           )}

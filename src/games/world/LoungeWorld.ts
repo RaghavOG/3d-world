@@ -126,7 +126,7 @@ export class LoungeWorld {
         id: 'connect4-3d',
         title: '3D Connect 4',
         category: 'Tabletop',
-        status: 'In Development',
+        status: 'Playable',
         icon: '🔴🟡',
         position: new THREE.Vector3(-22, 0, 10),
         color: 0xf43f5e,
@@ -840,8 +840,10 @@ export class LoungeWorld {
       -Math.cos(carRot) * followDist
     );
 
-    this.camera.position.copy(carPos).add(camOffset);
-    this._camTarget.copy(carPos).add(new THREE.Vector3(0, 1.2, 0));
+    // Smooth trailing chase camera interpolation (AAA feel)
+    const targetCamPos = carPos.clone().add(camOffset);
+    this.camera.position.lerp(targetCamPos, Math.min(1.0, delta * 9.0));
+    this._camTarget.lerp(carPos.clone().add(new THREE.Vector3(0, 1.3, 0)), Math.min(1.0, delta * 12.0));
     this.camera.lookAt(this._camTarget);
   }
 
@@ -899,15 +901,16 @@ export class LoungeWorld {
     this.avatar.update(delta, isMoving, this.isSprinting, !isGrounded);
     this.chunkManager.updatePlayerPosition(this.playerPosition.x, this.playerPosition.z, 0, 0);
 
-    // Follow camera
+    // Follow camera with smooth interpolation
     const camOffset = new THREE.Vector3(
       Math.sin(this.yaw) * this.cameraDistance * Math.cos(this.pitch),
       this.cameraHeight + Math.sin(this.pitch) * this.cameraDistance,
       Math.cos(this.yaw) * this.cameraDistance * Math.cos(this.pitch)
     );
 
-    this.camera.position.copy(this.playerPosition).add(camOffset);
-    this._camTarget.copy(this.playerPosition).add(new THREE.Vector3(0, 1.4, 0));
+    const targetWalkCam = this.playerPosition.clone().add(camOffset);
+    this.camera.position.lerp(targetWalkCam, Math.min(1.0, delta * 12.0));
+    this._camTarget.lerp(this.playerPosition.clone().add(new THREE.Vector3(0, 1.4, 0)), Math.min(1.0, delta * 14.0));
     this.camera.lookAt(this._camTarget);
   }
 
