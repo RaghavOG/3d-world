@@ -3,6 +3,8 @@ import { GameId } from '@/lib/types';
 import { soundEngine } from '@/lib/soundEngine';
 import { VoxelAvatar } from './VoxelAvatar';
 import { VoxelVehicle } from './VoxelVehicle';
+import { AssetLoader } from './AssetLoader';
+import { ChunkManager } from './ChunkManager';
 
 export interface StationData {
   id: GameId;
@@ -22,9 +24,12 @@ export class LoungeWorld {
   private animFrameId: number | null = null;
   private clock: THREE.Clock;
 
+  // Infinite Chunk Streamer
+  public chunkManager!: ChunkManager;
+
   // Day / Night Cycle (Slowed down for peaceful cinematic experience)
   public timeOfDay = 14.0;
-  public daySpeed = 0.025; // Slow, peaceful passage of time
+  public daySpeed = 0.025; // 1 real minute = ~1 in-game hour
   public autoCycle = true;
   private sunLight!: THREE.DirectionalLight;
   private ambientLight!: THREE.AmbientLight;
@@ -32,8 +37,6 @@ export class LoungeWorld {
   private moonMesh!: THREE.Mesh;
   private starField!: THREE.Points;
   private clouds: THREE.Group[] = [];
-  private streetLights: THREE.PointLight[] = [];
-  private windowMeshes: THREE.Mesh[] = [];
 
   // Player & Avatar
   public avatar!: VoxelAvatar;
@@ -190,14 +193,35 @@ export class LoungeWorld {
     this.camera.updateProjectionMatrix();
 
     this.setupCelestialLighting();
-    this.buildCityInfrastructure();
+    this.chunkManager = new ChunkManager(this.scene);
+    this.chunkManager.updatePlayerPosition(this.playerPosition.z);
+
     this.spawnEntities();
     this.buildGameBuildings();
     this.buildVoxelClouds();
+    this.loadRealisticGlbAssets();
     this.setupEventListeners();
 
     this.updateDayNightCycle(0);
     this.animate();
+  }
+
+  private async loadRealisticGlbAssets() {
+    const loader = AssetLoader.getInstance();
+    try {
+      // 1. Load realistic Kenney sports car model into player car
+      const carGlb = await loader.loadGLB('/assets/vehicles/sedan-sports.glb', 'sports-car');
+      carGlb.scale.set(1.5, 1.5, 1.5);
+      carGlb.position.set(0, 0, 0);
+      carGlb.rotation.y = Math.PI; // Face forward
+      this.playerCar.group.add(carGlb);
+
+      // Hide primitive chassis when GLB is mounted
+      this.playerCar.chassis.visible = false;
+    } catch {
+      // Fallback cleanly to procedural chassis if network delay occurs
+      this.playerCar.chassis.visible = true;
+    }
   }
 
   private setupCelestialLighting() {
@@ -217,19 +241,16 @@ export class LoungeWorld {
     this.sunLight.shadow.camera.bottom = -d;
     this.scene.add(this.sunLight);
 
-    // Glowing Sun Sphere
     const sunGeo = new THREE.SphereGeometry(7, 16, 16);
     const sunMat = new THREE.MeshBasicMaterial({ color: 0xfde047 });
     this.sunMesh = new THREE.Mesh(sunGeo, sunMat);
     this.scene.add(this.sunMesh);
 
-    // Glowing Moon Sphere
     const moonGeo = new THREE.SphereGeometry(5, 16, 16);
     const moonMat = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
     this.moonMesh = new THREE.Mesh(moonGeo, moonMat);
     this.scene.add(this.moonMesh);
 
-    // Starfield for night sky
     const starCount = 650;
     const starGeo = new THREE.BufferGeometry();
     const starPositions = new Float32Array(starCount * 3);
@@ -243,7 +264,7 @@ export class LoungeWorld {
     this.starField = new THREE.Points(starGeo, starMat);
     this.scene.add(this.starField);
 
-    this.scene.fog = new THREE.FogExp2(0x38bdf8, 0.006);
+    this.scene.fog = new THREE.FogExp2(0x38bdf8, 0.005);
   }
 
   private buildVoxelClouds() {
@@ -258,7 +279,6 @@ export class LoungeWorld {
       const cloudGroup = new THREE.Group();
       cloudGroup.position.set(x, y, z);
 
-      // Clusters of puffy white voxel blocks
       const block1 = new THREE.Mesh(new THREE.BoxGeometry(10, 2.5, 6), cloudMat);
       const block2 = new THREE.Mesh(new THREE.BoxGeometry(6, 3.5, 5), cloudMat);
       block2.position.set(2, 0.5, 0);
@@ -321,10 +341,6 @@ export class LoungeWorld {
       this.sunLight.intensity = 0.45;
       this.starField.visible = true;
 
-      this.streetLights.forEach((l) => (l.intensity = 2.4));
-      this.windowMeshes.forEach((w) => {
-        (w.material as THREE.MeshBasicMaterial).color.set(0x38bdf8);
-      });
       this.playerCar.leftHeadlightSpot.intensity = 5;
       this.playerCar.rightHeadlightSpot.intensity = 5;
     } else if (isSunset || isSunrise) {
@@ -338,7 +354,6 @@ export class LoungeWorld {
       this.sunLight.color.set(0xfed7aa);
       this.sunLight.intensity = 1.3;
       this.starField.visible = false;
-      this.streetLights.forEach((l) => (l.intensity = 1.2));
     } else {
       this.scene.background = new THREE.Color(0x38bdf8);
       if (this.scene.fog) {
@@ -351,10 +366,6 @@ export class LoungeWorld {
       this.sunLight.intensity = 1.8;
       this.starField.visible = false;
 
-      this.streetLights.forEach((l) => (l.intensity = 0.1));
-      this.windowMeshes.forEach((w) => {
-        (w.material as THREE.MeshBasicMaterial).color.set(0x0f172a);
-      });
       this.playerCar.leftHeadlightSpot.intensity = 0.5;
       this.playerCar.rightHeadlightSpot.intensity = 0.5;
     }
@@ -365,7 +376,6 @@ export class LoungeWorld {
   }
 
   private spawnEntities() {
-    // 1. High-Fidelity Minecraft Voxel Avatar
     this.avatar = new VoxelAvatar({
       skinColor: 0xffdbac,
       hoodieColor: 0x00f0ff,
@@ -376,246 +386,16 @@ export class LoungeWorld {
     this.avatar.group.position.copy(this.playerPosition);
     this.scene.add(this.avatar.group);
 
-    // 2. Driveable Sports Car
     this.playerCar = new VoxelVehicle(0x00f0ff);
     this.playerCar.group.position.set(3.5, 0, 10);
     this.scene.add(this.playerCar.group);
 
-    // Glowing interaction ring under car
     const ringGeo = new THREE.RingGeometry(2.4, 2.7, 32);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
     this.carProximityRing = new THREE.Mesh(ringGeo, ringMat);
     this.carProximityRing.rotation.x = -Math.PI / 2;
     this.carProximityRing.position.set(3.5, 0.04, 10);
     this.scene.add(this.carProximityRing);
-
-    // 3. NPC Cars
-    const npcColors = [0xf43f5e, 0xf59e0b, 0x10b981, 0x8b5cf6];
-    const npcZ = [-32, -14, 8, 26];
-    npcColors.forEach((col, i) => {
-      const car = new VoxelVehicle(col);
-      car.group.position.set(-3.5, 0, npcZ[i]);
-      car.group.rotation.y = Math.PI;
-      this.scene.add(car.group);
-    });
-  }
-
-  private buildCityInfrastructure() {
-    this.streetLights = [];
-    this.windowMeshes = [];
-
-    // Main Avenue (16m wide asphalt road)
-    const roadMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 });
-    const mainAvenue = new THREE.Mesh(new THREE.PlaneGeometry(16, 170), roadMat);
-    mainAvenue.rotation.x = -Math.PI / 2;
-    mainAvenue.position.set(0, 0.02, 0);
-    mainAvenue.receiveShadow = true;
-    this.scene.add(mainAvenue);
-
-    // Cross Avenue
-    const crossAvenue = new THREE.Mesh(new THREE.PlaneGeometry(130, 16), roadMat);
-    crossAvenue.rotation.x = -Math.PI / 2;
-    crossAvenue.position.set(0, 0.021, 0);
-    crossAvenue.receiveShadow = true;
-    this.scene.add(crossAvenue);
-
-    // Yellow Double Lines
-    const yellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
-    const createStripe = (x: number, z: number, w: number, h: number) => {
-      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(w, h), yellowMat);
-      stripe.rotation.x = -Math.PI / 2;
-      stripe.position.set(x, 0.03, z);
-      this.scene.add(stripe);
-    };
-    createStripe(-0.15, -48, 0.18, 74);
-    createStripe(0.15, -48, 0.18, 74);
-    createStripe(-0.15, 48, 0.18, 74);
-    createStripe(0.15, 48, 0.18, 74);
-
-    // White Zebra Crossings
-    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const createZebraCrossing = (centerX: number, centerZ: number, isHorizontal: boolean) => {
-      for (let i = -6; i <= 6; i += 1.5) {
-        const stripe = new THREE.Mesh(
-          new THREE.PlaneGeometry(isHorizontal ? 0.8 : 3.5, isHorizontal ? 3.5 : 0.8),
-          whiteMat
-        );
-        stripe.rotation.x = -Math.PI / 2;
-        stripe.position.set(
-          centerX + (isHorizontal ? i : 0),
-          0.035,
-          centerZ + (isHorizontal ? 0 : i)
-        );
-        this.scene.add(stripe);
-      }
-    };
-    createZebraCrossing(0, -10, true);
-    createZebraCrossing(0, 10, true);
-    createZebraCrossing(-10, 0, false);
-    createZebraCrossing(10, 0, false);
-
-    // Sidewalks
-    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
-    const createSidewalkBlock = (x: number, z: number, w: number, d: number) => {
-      const sw = new THREE.Mesh(new THREE.BoxGeometry(w, 0.25, d), sidewalkMat);
-      sw.position.set(x, 0.12, z);
-      sw.receiveShadow = true;
-      this.scene.add(sw);
-    };
-    createSidewalkBlock(-26, -50, 32, 78);
-    createSidewalkBlock(26, -50, 32, 78);
-    createSidewalkBlock(-26, 50, 32, 78);
-    createSidewalkBlock(26, 50, 32, 78);
-
-    // Trees (Proper Spacing & Elevated Canopy so Avatar passes underneath cleanly!)
-    for (let z = -72; z <= 72; z += 18) {
-      if (Math.abs(z) > 14) {
-        this.createVoxelTree(-13.5, z, z % 36 === 0 ? 0xf472b6 : 0x15803d);
-        this.createVoxelTree(13.5, z, z % 36 === 0 ? 0xf472b6 : 0x15803d);
-      }
-    }
-
-    // Streetlamps with Night Sensors
-    for (let z = -68; z <= 68; z += 22) {
-      if (Math.abs(z) > 12) {
-        this.createStreetlamp(-8.8, z, 0);
-        this.createStreetlamp(8.8, z, Math.PI);
-      }
-    }
-
-    // Street Furniture: Fire Hydrants & Park Benches
-    for (let z = -58; z <= 58; z += 28) {
-      if (Math.abs(z) > 14) {
-        this.createHydrant(-9.5, z + 5);
-        this.createParkBench(9.5, z + 5, -Math.PI / 2);
-      }
-    }
-
-    // Surrounding Skyscraper Skyline
-    const bldgMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.6 });
-    const createSkylineBuilding = (x: number, z: number, w: number, h: number, d: number) => {
-      const bldg = new THREE.Mesh(new THREE.BoxGeometry(w, h, d), bldgMat);
-      bldg.position.set(x, h / 2, z);
-      bldg.castShadow = true;
-      bldg.receiveShadow = true;
-      this.scene.add(bldg);
-
-      for (let y = 3.5; y < h - 2; y += 3) {
-        const win = new THREE.Mesh(
-          new THREE.BoxGeometry(w + 0.15, 0.5, d + 0.15),
-          new THREE.MeshBasicMaterial({ color: 0x0f172a })
-        );
-        win.position.set(x, y, z);
-        this.scene.add(win);
-        this.windowMeshes.push(win);
-      }
-    };
-
-    for (let x = -48; x <= 48; x += 16) {
-      createSkylineBuilding(x, -72, 13, 24 + (Math.abs(x) % 10) * 3, 11);
-      createSkylineBuilding(x, 72, 13, 24 + (Math.abs(x) % 10) * 3, 11);
-    }
-    for (let z = -52; z <= 52; z += 16) {
-      createSkylineBuilding(-52, z, 11, 26 + (Math.abs(z) % 8) * 3, 13);
-      createSkylineBuilding(52, z, 11, 26 + (Math.abs(z) % 8) * 3, 13);
-    }
-  }
-
-  // Trees: Slim trunk (0.5x0.5) and Canopy starts at y = 2.5m so avatar passes underneath!
-  private createVoxelTree(x: number, z: number, leafColor: number) {
-    const tree = new THREE.Group();
-    tree.position.set(x, 0, z);
-
-    // Slim trunk
-    const trunk = new THREE.Mesh(
-      new THREE.BoxGeometry(0.5, 2.7, 0.5),
-      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
-    );
-    trunk.position.y = 1.35;
-    trunk.castShadow = true;
-    tree.add(trunk);
-
-    // Leaves Canopy begins at y = 2.5 (above player height of 1.85m!)
-    const leafMat = new THREE.MeshStandardMaterial({ color: leafColor, roughness: 0.7 });
-    const leaves1 = new THREE.Mesh(new THREE.BoxGeometry(2.8, 1.4, 2.8), leafMat);
-    leaves1.position.y = 3.2;
-    leaves1.castShadow = true;
-
-    const leaves2 = new THREE.Mesh(new THREE.BoxGeometry(2.0, 1.2, 2.0), leafMat);
-    leaves2.position.y = 4.3;
-    leaves2.castShadow = true;
-
-    tree.add(leaves1, leaves2);
-    this.scene.add(tree);
-  }
-
-  private createHydrant(x: number, z: number) {
-    const hydrant = new THREE.Group();
-    hydrant.position.set(x, 0, z);
-
-    const body = new THREE.Mesh(
-      new THREE.BoxGeometry(0.3, 0.6, 0.3),
-      new THREE.MeshStandardMaterial({ color: 0xe11d48, roughness: 0.4 })
-    );
-    body.position.y = 0.3;
-    hydrant.add(body);
-    this.scene.add(hydrant);
-  }
-
-  private createParkBench(x: number, z: number, rotY: number) {
-    const bench = new THREE.Group();
-    bench.position.set(x, 0.12, z);
-    bench.rotation.y = rotY;
-
-    const seat = new THREE.Mesh(
-      new THREE.BoxGeometry(1.4, 0.08, 0.5),
-      new THREE.MeshStandardMaterial({ color: 0xa16207, roughness: 0.8 })
-    );
-    seat.position.y = 0.35;
-
-    const leg1 = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.35, 0.5),
-      new THREE.MeshStandardMaterial({ color: 0x1e293b, metalness: 0.8 })
-    );
-    leg1.position.set(-0.6, 0.175, 0);
-
-    const leg2 = leg1.clone();
-    leg2.position.set(0.6, 0.175, 0);
-
-    bench.add(seat, leg1, leg2);
-    this.scene.add(bench);
-  }
-
-  private createStreetlamp(x: number, z: number, rotY: number) {
-    const lamp = new THREE.Group();
-    lamp.position.set(x, 0, z);
-    lamp.rotation.y = rotY;
-
-    const pole = new THREE.Mesh(
-      new THREE.CylinderGeometry(0.09, 0.12, 4.6, 12),
-      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 })
-    );
-    pole.position.y = 2.3;
-    pole.castShadow = true;
-
-    const arm = new THREE.Mesh(
-      new THREE.BoxGeometry(0.08, 0.08, 1.3),
-      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 })
-    );
-    arm.position.set(0, 4.6, 0.55);
-
-    const bulb = new THREE.Mesh(
-      new THREE.SphereGeometry(0.24, 12, 12),
-      new THREE.MeshBasicMaterial({ color: 0x00f0ff })
-    );
-    bulb.position.set(0, 4.5, 1.1);
-
-    const light = new THREE.PointLight(0x00f0ff, 0.1, 14);
-    light.position.set(0, 4.5, 1.1);
-
-    lamp.add(pole, arm, bulb, light);
-    this.scene.add(lamp);
-    this.streetLights.push(light);
   }
 
   private buildGameBuildings() {
@@ -702,21 +482,18 @@ export class LoungeWorld {
 
   public toggleDriveMode() {
     if (this.isDriving) {
-      // Exit Car
       this.isDriving = false;
       soundEngine.stopCarEngine();
       this.avatar.setSittingPose(false);
-      this.scene.add(this.avatar.group); // Detach from car
+      this.scene.add(this.avatar.group);
       this.playerPosition.copy(this.playerCar.group.position).add(new THREE.Vector3(-2.6, 0, 0));
       this.avatar.group.position.copy(this.playerPosition);
       this.avatar.group.visible = true;
       if (this.onDrivingChange) this.onDrivingChange(false);
     } else {
-      // Enter Car (from anywhere or nearby)
       this.isDriving = true;
       soundEngine.startCarEngine();
       this.avatar.setSittingPose(true);
-      // Place seated avatar directly inside car cockpit
       this.avatar.group.position.set(0, 0.35, -0.4);
       this.playerCar.group.add(this.avatar.group);
       if (this.onDrivingChange) this.onDrivingChange(true);
@@ -856,7 +633,6 @@ export class LoungeWorld {
 
     this.updateDayNightCycle(delta);
 
-    // Drift clouds slowly across the sky
     this.clouds.forEach((c) => {
       c.position.x += delta * 1.2;
       if (c.position.x > 80) c.position.x = -80;
@@ -864,19 +640,19 @@ export class LoungeWorld {
 
     if (this.isDriving) {
       this.updateDriving(delta);
+      this.chunkManager.updatePlayerPosition(this.playerCar.group.position.z);
     } else {
       this.updateWalking(delta);
+      this.chunkManager.updatePlayerPosition(this.playerPosition.z);
     }
 
     this.checkProximity();
 
-    // Pulse car ring
     if (this.carProximityRing) {
       const scale = 1.0 + Math.sin(Date.now() * 0.005) * 0.1;
       this.carProximityRing.scale.set(scale, scale, 1);
     }
 
-    // Billboards face camera
     this.stationObjects.forEach((stObj) => {
       const bb = stObj.getObjectByName('billboard');
       if (bb) bb.lookAt(this.camera.position);
@@ -899,7 +675,6 @@ export class LoungeWorld {
     this.playerCar.update(delta, throttle, steer, this.keys.handbrake);
     soundEngine.updateCarEngine(Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
 
-    // Update car ring location with car
     this.carProximityRing.position.copy(this.playerCar.group.position);
     this.carProximityRing.position.y = 0.04;
 
@@ -980,7 +755,6 @@ export class LoungeWorld {
   private checkProximity() {
     const checkPos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
 
-    // Check car proximity when on foot
     if (!this.isDriving) {
       const carDist = this.playerPosition.distanceTo(this.playerCar.group.position);
       const nearCar = carDist < 6.5;
@@ -990,7 +764,6 @@ export class LoungeWorld {
       }
     }
 
-    // Check game building proximity
     let closestStation: StationData | null = null;
     let minDistance = 9.0;
 
