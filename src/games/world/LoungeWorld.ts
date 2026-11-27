@@ -10,6 +10,7 @@ import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CollisionSystem } from './physics/CollisionSystem';
 import { VehiclePhysics } from './physics/VehiclePhysics';
 import { PlayerPhysics } from './physics/PlayerPhysics';
+import { NPCManager, WorldNPC } from './NPCManager';
 
 export interface StationData {
   id: GameId;
@@ -19,6 +20,8 @@ export interface StationData {
   icon: string;
   position: THREE.Vector3;
   color: number;
+  triggerRadius?: number;
+  entrancePosition?: THREE.Vector3;
 }
 
 export class LoungeWorld {
@@ -84,6 +87,8 @@ export class LoungeWorld {
   public onDrivingChange?: (isDriving: boolean) => void;
   public onCarProximityChange?: (near: boolean) => void;
   public onTimeChange?: (hours: number, isNight: boolean) => void;
+  public npcManager!: NPCManager;
+  public onNpcChange?: (npc: WorldNPC | null) => void;
 
   // Pointer dragging
   private isPointerDown = false;
@@ -112,6 +117,8 @@ export class LoungeWorld {
         icon: '🥊⚡',
         position: new THREE.Vector3(0, 0, -28),
         color: 0xf43f5e,
+        triggerRadius: 22.0, // Large 10.5m stadium with portal at Z = -18.5
+        entrancePosition: new THREE.Vector3(0, 0, -18.5),
       },
       {
         id: 'tictactoe-3d',
@@ -121,6 +128,8 @@ export class LoungeWorld {
         icon: '❌⭕',
         position: new THREE.Vector3(-22, 0, -8),
         color: 0x00f0ff,
+        triggerRadius: 14.0,
+        entrancePosition: new THREE.Vector3(-17, 0, -8),
       },
       {
         id: 'connect4-3d',
@@ -130,6 +139,8 @@ export class LoungeWorld {
         icon: '🔴🟡',
         position: new THREE.Vector3(-22, 0, 10),
         color: 0xf43f5e,
+        triggerRadius: 14.0,
+        entrancePosition: new THREE.Vector3(-17, 0, 10),
       },
       {
         id: 'chess-3d',
@@ -139,6 +150,8 @@ export class LoungeWorld {
         icon: '♟️',
         position: new THREE.Vector3(-22, 0, 28),
         color: 0xf59e0b,
+        triggerRadius: 14.0,
+        entrancePosition: new THREE.Vector3(-17, 0, 28),
       },
       {
         id: 'tower-stacker',
@@ -148,6 +161,8 @@ export class LoungeWorld {
         icon: '🧱',
         position: new THREE.Vector3(22, 0, -8),
         color: 0x10b981,
+        triggerRadius: 14.0,
+        entrancePosition: new THREE.Vector3(17, 0, -8),
       },
       {
         id: 'air-hockey',
@@ -157,6 +172,8 @@ export class LoungeWorld {
         icon: '🏒',
         position: new THREE.Vector3(22, 0, 10),
         color: 0x38bdf8,
+        triggerRadius: 14.0,
+        entrancePosition: new THREE.Vector3(17, 0, 10),
       },
       {
         id: 'bowling',
@@ -166,6 +183,8 @@ export class LoungeWorld {
         icon: '🎳',
         position: new THREE.Vector3(22, 0, 28),
         color: 0xa855f7,
+        triggerRadius: 14.0,
+        entrancePosition: new THREE.Vector3(17, 0, 28),
       },
       {
         id: 'pool-8ball',
@@ -175,6 +194,8 @@ export class LoungeWorld {
         icon: '🎱',
         position: new THREE.Vector3(0, 0, 38),
         color: 0x059669,
+        triggerRadius: 14.0,
+        entrancePosition: new THREE.Vector3(0, 0, 32),
       },
     ];
   }
@@ -217,8 +238,13 @@ export class LoungeWorld {
     this.chunkManager.updatePlayerPosition(this.playerPosition.x, this.playerPosition.z, 0, 0);
 
     this.spawnEntities();
+    this.buildCentralPlaza();
     this.buildGameBuildings();
     this.buildVoxelClouds();
+    this.npcManager = new NPCManager(this.scene);
+    this.npcManager.onNpcProximityChange = (npc) => {
+      if (this.onNpcChange) this.onNpcChange(npc);
+    };
     this.loadRealisticGlbAssets();
     this.setupEventListeners();
 
@@ -483,6 +509,150 @@ export class LoungeWorld {
     this.scene.add(this.carProximityRing);
   }
 
+  private buildCentralPlaza() {
+    const plazaGroup = new THREE.Group();
+    plazaGroup.position.set(0, 0, 0);
+
+    // 1. Cobblestone Plaza Disc
+    const plazaGeo = new THREE.CylinderGeometry(20, 20.5, 0.2, 48);
+    const plazaMat = new THREE.MeshStandardMaterial({
+      color: 0x1e293b,
+      roughness: 0.8,
+      metalness: 0.2,
+    });
+    const plazaMesh = new THREE.Mesh(plazaGeo, plazaMat);
+    plazaMesh.position.y = 0.05;
+    plazaMesh.receiveShadow = true;
+    plazaGroup.add(plazaMesh);
+
+    // Outer decorative border ring
+    const borderGeo = new THREE.RingGeometry(19.2, 20.2, 48);
+    const borderMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide });
+    const borderMesh = new THREE.Mesh(borderGeo, borderMat);
+    borderMesh.rotation.x = -Math.PI / 2;
+    borderMesh.position.y = 0.16;
+    plazaGroup.add(borderMesh);
+
+    // 2. Grand Central Fountain
+    const fountainGroup = new THREE.Group();
+    fountainGroup.position.set(0, 0.15, 0);
+
+    // Outer Basin
+    const basinGeo = new THREE.CylinderGeometry(5.2, 5.6, 0.7, 32);
+    const stoneMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7, metalness: 0.3 });
+    const basinMesh = new THREE.Mesh(basinGeo, stoneMat);
+    basinMesh.position.y = 0.35;
+    basinMesh.castShadow = true;
+    fountainGroup.add(basinMesh);
+
+    // Water Surface
+    const waterGeo = new THREE.CylinderGeometry(4.8, 4.8, 0.1, 32);
+    const waterMat = new THREE.MeshStandardMaterial({
+      color: 0x06b6d4,
+      roughness: 0.1,
+      metalness: 0.8,
+      transparent: true,
+      opacity: 0.8,
+      emissive: 0x0891b2,
+      emissiveIntensity: 0.4,
+    });
+    const waterMesh = new THREE.Mesh(waterGeo, waterMat);
+    waterMesh.position.y = 0.65;
+    fountainGroup.add(waterMesh);
+
+    // Center Tiered Pedestal
+    const tierGeo = new THREE.CylinderGeometry(1.4, 1.8, 1.5, 24);
+    const tierMesh = new THREE.Mesh(tierGeo, stoneMat);
+    tierMesh.position.y = 1.45;
+    tierMesh.castShadow = true;
+    fountainGroup.add(tierMesh);
+
+    // Top Basin Bowl
+    const topBowlGeo = new THREE.CylinderGeometry(2.2, 1.0, 0.5, 24);
+    const topBowlMesh = new THREE.Mesh(topBowlGeo, stoneMat);
+    topBowlMesh.position.y = 2.45;
+    fountainGroup.add(topBowlMesh);
+
+    // Glowing Water Spout
+    const spoutGeo = new THREE.CylinderGeometry(0.2, 0.3, 1.2, 16);
+    const spoutMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const spoutMesh = new THREE.Mesh(spoutGeo, spoutMat);
+    spoutMesh.position.y = 3.1;
+    fountainGroup.add(spoutMesh);
+
+    plazaGroup.add(fountainGroup);
+
+    // 3. Park Benches around the fountain
+    const benchPositions = [
+      { x: 0, z: 8.5, rotY: Math.PI },
+      { x: 0, z: -8.5, rotY: 0 },
+      { x: 8.5, z: 0, rotY: -Math.PI / 2 },
+      { x: -8.5, z: 0, rotY: Math.PI / 2 },
+    ];
+    const benchWoodMat = new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.7 });
+    const benchLegMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5 });
+    benchPositions.forEach((bp) => {
+      const bench = new THREE.Group();
+      bench.position.set(bp.x, 0.15, bp.z);
+      bench.rotation.y = bp.rotY;
+
+      const seat = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.12, 0.6), benchWoodMat);
+      seat.position.y = 0.45;
+      const back = new THREE.Mesh(new THREE.BoxGeometry(2.4, 0.5, 0.1), benchWoodMat);
+      back.position.set(0, 0.75, -0.25);
+      const leg1 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.45, 0.55), benchLegMat);
+      leg1.position.set(-1.0, 0.22, 0);
+      const leg2 = new THREE.Mesh(new THREE.BoxGeometry(0.12, 0.45, 0.55), benchLegMat);
+      leg2.position.set(1.0, 0.22, 0);
+
+      bench.add(seat, back, leg1, leg2);
+      plazaGroup.add(bench);
+    });
+
+    // 4. Direction Signpost Obelisks
+    const directions = [
+      { x: 0, z: 15.0, rotY: 0, label: '⬆ NORTH: WWE COLOSSEUM' },
+      { x: -15.0, z: 0, rotY: Math.PI / 2, label: '⬅ WEST: CYBER ARCADE' },
+      { x: 15.0, z: 0, rotY: -Math.PI / 2, label: '➡ EAST: CONNECT 4 ARENA' },
+      { x: 0, z: -15.0, rotY: Math.PI, label: '⬇ SOUTH: CHESS & LEISURE' },
+    ];
+    directions.forEach((dir) => {
+      const post = new THREE.Group();
+      post.position.set(dir.x, 0.15, dir.z);
+      post.rotation.y = dir.rotY;
+
+      const pole = new THREE.Mesh(new THREE.BoxGeometry(0.3, 3.2, 0.3), stoneMat);
+      pole.position.y = 1.6;
+      post.add(pole);
+
+      const signCanvas = document.createElement('canvas');
+      signCanvas.width = 256;
+      signCanvas.height = 64;
+      const sctx = signCanvas.getContext('2d')!;
+      sctx.fillStyle = '#0f172a';
+      sctx.fillRect(0, 0, 256, 64);
+      sctx.strokeStyle = '#00f0ff';
+      sctx.lineWidth = 4;
+      sctx.strokeRect(2, 2, 252, 60);
+      sctx.fillStyle = '#ffffff';
+      sctx.font = 'bold 15px sans-serif';
+      sctx.textAlign = 'center';
+      sctx.fillText(dir.label, 128, 38);
+
+      const signTex = new THREE.CanvasTexture(signCanvas);
+      const signMesh = new THREE.Mesh(
+        new THREE.PlaneGeometry(2.4, 0.6),
+        new THREE.MeshBasicMaterial({ map: signTex, side: THREE.DoubleSide })
+      );
+      signMesh.position.y = 2.8;
+      post.add(signMesh);
+
+      plazaGroup.add(post);
+    });
+
+    this.scene.add(plazaGroup);
+  }
+
   private buildGameBuildings() {
     this.stationObjects = [];
 
@@ -508,6 +678,14 @@ export class LoungeWorld {
         portal.position.set(0, 1.9, 9.5);
         group.add(portal);
 
+        // Glowing red neon entrance ring on ground
+        const entryRingGeo = new THREE.RingGeometry(2.2, 2.7, 32);
+        const entryRingMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e, side: THREE.DoubleSide });
+        const entryRing = new THREE.Mesh(entryRingGeo, entryRingMat);
+        entryRing.rotation.x = -Math.PI / 2;
+        entryRing.position.set(0, 0.05, 9.5);
+        group.add(entryRing);
+
         const spot = new THREE.SpotLight(0xf43f5e, 5, 40, Math.PI / 4);
         spot.position.set(0, 16, 0);
         group.add(spot);
@@ -526,6 +704,14 @@ export class LoungeWorld {
         );
         glass.position.set(0, 2.8, 4.01);
         group.add(glass);
+
+        // Entrance ring
+        const ringGeo = new THREE.RingGeometry(1.8, 2.2, 24);
+        const ringMat = new THREE.MeshBasicMaterial({ color: st.color, side: THREE.DoubleSide });
+        const ringMesh = new THREE.Mesh(ringGeo, ringMat);
+        ringMesh.rotation.x = -Math.PI / 2;
+        ringMesh.position.set(0, 0.05, 4.5);
+        group.add(ringMesh);
       }
 
       // Billboard
@@ -553,10 +739,14 @@ export class LoungeWorld {
 
       const billboardTex = new THREE.CanvasTexture(canvas);
       const billboard = new THREE.Mesh(
-        new THREE.PlaneGeometry(3.2, 1.6),
+        new THREE.PlaneGeometry(3.6, 1.8),
         new THREE.MeshBasicMaterial({ map: billboardTex, transparent: true })
       );
-      billboard.position.y = st.id === 'wwe-fighters' ? 6.8 : 6.0;
+      if (st.id === 'wwe-fighters') {
+        billboard.position.set(0, 4.6, 10.6); // Position directly over entrance arch!
+      } else {
+        billboard.position.set(0, 6.2, 4.2);
+      }
       billboard.name = 'billboard';
       group.add(billboard);
 
@@ -721,20 +911,27 @@ export class LoungeWorld {
     if (!station) return;
 
     soundEngine.playPlace('X');
+    const landingPos = station.entrancePosition
+      ? (station.id === 'wwe-fighters'
+          ? station.entrancePosition.clone().add(new THREE.Vector3(0, 0, 3.5)) // 3.5m in front of red portal
+          : station.entrancePosition.clone().add(new THREE.Vector3(3.0, 0, 0)))
+      : station.position.clone().add(new THREE.Vector3(0, 0, 10));
+
     if (this.isDriving) {
-      const targetPos = station.position.clone().add(new THREE.Vector3(0, 0, 10));
-      this.playerCar.group.position.copy(targetPos);
+      this.playerCar.group.position.copy(landingPos);
       this.playerCar.speed = 0;
       if (this.vehiclePhysics) {
-        this.vehiclePhysics.setPosition(targetPos.x, targetPos.y, targetPos.z, 0);
+        this.vehiclePhysics.setPosition(landingPos.x, landingPos.y, landingPos.z, 0);
       }
     } else {
-      this.playerPosition.copy(station.position).add(new THREE.Vector3(0, 0, 10));
+      this.playerPosition.copy(landingPos);
       this.avatar.group.position.copy(this.playerPosition);
       if (this.playerPhysics) {
         this.playerPhysics.setPosition(this.playerPosition.x, this.playerPosition.y, this.playerPosition.z);
       }
     }
+
+    this.checkProximity();
   }
 
   private animate = () => {
@@ -773,6 +970,7 @@ export class LoungeWorld {
     }
 
     this.checkProximity();
+    this.npcManager?.update(delta, activePos, this.camera.position);
 
     if (this.carProximityRing) {
       const scale = 1.0 + Math.sin(Date.now() * 0.005) * 0.1;
@@ -927,12 +1125,16 @@ export class LoungeWorld {
     }
 
     let closestStation: StationData | null = null;
-    let minDistance = 9.0;
+    let minDistance = Infinity;
 
     for (const station of this.stations) {
-      const dist = checkPos.distanceTo(station.position);
-      if (dist < minDistance) {
-        minDistance = dist;
+      const maxRadius = station.triggerRadius ?? 14.0;
+      const distToCenter = checkPos.distanceTo(station.position);
+      const distToEntrance = station.entrancePosition ? checkPos.distanceTo(station.entrancePosition) : Infinity;
+      const effectiveDist = Math.min(distToCenter, distToEntrance);
+
+      if (effectiveDist < maxRadius && effectiveDist < minDistance) {
+        minDistance = effectiveDist;
         closestStation = station;
       }
     }
@@ -958,6 +1160,7 @@ export class LoungeWorld {
       window.removeEventListener('pointerup', this.onPointerUp);
     }
 
+    this.npcManager?.dispose();
     this.trafficManager?.dispose();
     this.vehiclePhysics?.destroy();
     this.playerPhysics?.destroy();

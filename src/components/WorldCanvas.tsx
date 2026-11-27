@@ -2,11 +2,12 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { LoungeWorld, StationData } from '@/games/world/LoungeWorld';
+import { WorldNPC } from '@/games/world/NPCManager';
 import { VirtualJoystick } from './VirtualJoystick';
 import { CityMinimap } from './CityMinimap';
 import { WorldMapModal } from './WorldMapModal';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 interface WorldCanvasProps {
@@ -18,6 +19,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const worldRef = useRef<LoungeWorld | null>(null);
 
   const [nearbyStation, setNearbyStation] = useState<StationData | null>(null);
+  const [nearbyNpc, setNearbyNpc] = useState<WorldNPC | null>(null);
   const [isDriving, setIsDriving] = useState(false);
   const [isNearCar, setIsNearCar] = useState(false);
   const [isCarMuted, setIsCarMuted] = useState(soundEngine.isCarMuted);
@@ -38,6 +40,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     const world = new LoungeWorld();
     world.onProximityChange = (station) => {
       setNearbyStation(station);
+    };
+    world.onNpcChange = (npc) => {
+      setNearbyNpc(npc);
     };
     world.onDrivingChange = (driving) => {
       setIsDriving(driving);
@@ -69,6 +74,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         if (world.currentNearbyStation && world.currentNearbyStation.status === 'Playable') {
           soundEngine.playPlace('X');
           onLaunchGame(world.currentNearbyStation.id);
+        } else if (world.npcManager?.currentNearbyNpc?.actionGameId) {
+          soundEngine.playPlace('X');
+          onLaunchGame(world.npcManager.currentNearbyNpc.actionGameId);
         }
       }
       if (e.code === 'KeyM') {
@@ -140,7 +148,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
 
       {/* Car Driving Prompt (Appears when near the sports car on foot) */}
       {isNearCar && !isDriving && (
-        <div className="absolute top-20 left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-200">
+        <div
+          className={`absolute ${
+            nearbyStation ? 'top-44' : 'top-20'
+          } left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-200 transition-all`}
+        >
           <button
             onClick={handleToggleCar}
             className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-black font-black text-sm uppercase tracking-wider shadow-2xl shadow-cyan-500/30 pointer-events-auto hover:brightness-110 active:scale-95 transition-all"
@@ -198,6 +210,45 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
               <div className="px-4 py-2 rounded-xl bg-white/5 text-slate-400 text-xs font-semibold">
                 Coming Next
               </div>
+            )}
+          </div>
+        </div>
+      )}
+
+      {/* Interactive NPC Dialogue Speech Bubble (When standing/driving near an NPC) */}
+      {!nearbyStation && nearbyNpc && (
+        <div className="absolute top-20 left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300">
+          <div className="flex flex-col sm:flex-row items-center gap-3.5 p-4 sm:px-6 sm:py-3.5 rounded-3xl bg-slate-900/95 backdrop-blur-xl border border-cyan-400/30 shadow-2xl shadow-cyan-500/20 pointer-events-auto max-w-xl">
+            <div className="w-10 h-10 rounded-2xl bg-cyan-500/10 border border-cyan-500/30 flex items-center justify-center shrink-0">
+              <MessageSquare className="w-5 h-5 text-cyan-400" />
+            </div>
+
+            <div className="flex-1 text-center sm:text-left">
+              <div className="flex items-center justify-center sm:justify-start gap-2">
+                <h3 className="font-extrabold text-white text-sm">{nearbyNpc.name}</h3>
+                <span className="text-[10px] text-cyan-400 font-bold bg-cyan-500/10 px-2 py-0.5 rounded-full border border-cyan-500/20">
+                  {nearbyNpc.title} • {nearbyNpc.district}
+                </span>
+              </div>
+              <p className="text-xs text-slate-300 mt-1 leading-relaxed">
+                &ldquo;{nearbyNpc.dialogue}&rdquo;
+              </p>
+            </div>
+
+            {nearbyNpc.actionGameId && (
+              <button
+                onClick={() => {
+                  soundEngine.playPlace('X');
+                  onLaunchGame(nearbyNpc.actionGameId!);
+                }}
+                className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-rose-500/25 transition-all whitespace-nowrap shrink-0"
+              >
+                <Play className="w-4 h-4 fill-current" />
+                <span>{nearbyNpc.actionLabel || 'Enter & Play'}</span>
+                <span className="hidden sm:inline opacity-60 font-mono text-[10px] bg-black/20 px-1.5 py-0.5 rounded">
+                  [E]
+                </span>
+              </button>
             )}
           </div>
         </div>

@@ -1,0 +1,14 @@
+{
+  "$schema": "https://json.schemastore.org/partial-tsconfig",
+  "project": "OmniPlay 3D",
+  "version": "1.0.0",
+  "environment": {
+    "node": ">=22.0.0",
+    "framework": "Next.js 15 (App Router)",
+    "three": "Three.js 0.180+",
+    "physics": "@dimforge/rapier3d-compat"
+  },
+  "rules": [
+    ".claude/rules.md"
+  ]
+}

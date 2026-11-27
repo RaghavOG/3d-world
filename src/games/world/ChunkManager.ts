@@ -24,8 +24,8 @@ export class ChunkManager {
 
   public activeChunks: Map<string, RoadChunk2D> = new Map();
   public chunkSize = 80.0;
-  // High-performance focused active radius (3x3 grid = 9 chunks + velocity lookahead = ~12 chunks max)
-  public activeRadius = 1;
+  // Expansive 5x5 active grid radius (400m x 400m skyline view with zero pop-in)
+  public activeRadius = 2;
 
   // Time-sliced chunk generation queue (spawns 1 chunk per frame max to prevent frame drops)
   private chunkQueue: { cx: number; cz: number }[] = [];
@@ -100,13 +100,15 @@ export class ChunkManager {
     const minCz = currentCz - this.activeRadius;
     const maxCz = currentCz + this.activeRadius + lookaheadZ;
 
-    // 1. Despawn chunks outside active 2D grid bounds
+    // 1. Despawn distant chunks (Core Downtown [cx: -1..1, cz: -1..1] is permanently preserved)
     for (const [key, chunk] of this.activeChunks.entries()) {
+      const isCoreDowntown = Math.abs(chunk.cx) <= 1 && Math.abs(chunk.cz) <= 1;
       if (
-        chunk.cx < minCx ||
-        chunk.cx > maxCx ||
-        chunk.cz < minCz ||
-        chunk.cz > maxCz
+        !isCoreDowntown &&
+        (chunk.cx < minCx ||
+          chunk.cx > maxCx ||
+          chunk.cz < minCz ||
+          chunk.cz > maxCz)
       ) {
         this.collisionSystem.unregisterChunkColliders(key);
         this.scene.remove(chunk.group);
@@ -128,19 +130,22 @@ export class ChunkManager {
   }
 
   /**
-   * Time-sliced processor: builds at most 1 chunk per frame for steady 60 FPS
+   * Time-sliced processor: builds 1-2 chunks per frame smoothly ahead of player
    */
   public processChunkQueue() {
     if (this.chunkQueue.length === 0) return;
 
-    const { cx, cz } = this.chunkQueue.shift()!;
-    const key = `${cx},${cz}`;
-    this.queuedSet.delete(key);
+    const batch = this.chunkQueue.length > 3 ? 2 : 1;
+    for (let i = 0; i < batch && this.chunkQueue.length > 0; i++) {
+      const { cx, cz } = this.chunkQueue.shift()!;
+      const key = `${cx},${cz}`;
+      this.queuedSet.delete(key);
 
-    if (!this.activeChunks.has(key)) {
-      const chunk = this.createChunk(cx, cz);
-      this.scene.add(chunk.group);
-      this.activeChunks.set(key, chunk);
+      if (!this.activeChunks.has(key)) {
+        const chunk = this.createChunk(cx, cz);
+        this.scene.add(chunk.group);
+        this.activeChunks.set(key, chunk);
+      }
     }
   }
 
