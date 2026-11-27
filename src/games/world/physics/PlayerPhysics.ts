@@ -49,8 +49,9 @@ export class PlayerPhysics {
     const linvel = this.body.linvel();
     const pos = this.body.translation();
 
-    // Ground detection: near ground floor or resting on obstacles
-    this.isGrounded = Math.abs(linvel.y) < 0.25 && pos.y <= 1.05;
+    // Ground detection: near ground floor or resting on obstacles (sidewalks, curbs, plazas)
+    // Vertical velocity is near resting, and avatar capsule center is near ground plane (0.9m + 0.45m max elevation)
+    this.isGrounded = Math.abs(linvel.y) < 0.6 && pos.y <= 1.45;
 
     let vy = linvel.y;
 
@@ -77,6 +78,7 @@ export class PlayerPhysics {
     if (this.body) {
       this.body.setTranslation({ x, y: y + 0.9, z }, true);
       this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+      this.isGrounded = true;
     }
   }
 

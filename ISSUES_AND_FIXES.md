@@ -4,7 +4,7 @@ This document tracks all identified issues, bug fixes, visual upgrades, and arch
 
 ---
 
-## 🎯 Active Sprint Status: Phase 14 (Mobile HUD Architecture & Responsive Touch Gamepad)
+## 🎯 Active Sprint Status: Phase 15 (Post-Dismount Locomotion Restoration & Avatar Engine Overhaul)
 
 - [x] **Issue 1: Inverted Arrow Steering (Left $\leftrightarrow$ Right Swapped)**
   - *Symptom:* Pressing the Left Arrow key turned the sports car right, and Right Arrow turned it left.
@@ -67,3 +67,17 @@ This document tracks all identified issues, bug fixes, visual upgrades, and arch
     3. **Complete On-Screen Touch Gamepad:** Upgraded `VirtualJoystick.tsx` to Pointer Events. Added a dedicated mobile driving console with `GAS` pedal, `Brake/Reverse` pedal, `Drift` handbrake, and utility toggles (`Auto`, `Reset`, `Exit`), plus on-foot `JUMP` button.
     4. **Dynamic Portrait Aspect Ratio FOV Compensation:** Updated `onResize` in `LoungeWorld.ts` to dynamically scale vertical FOV up to $84^\circ$ when aspect ratio $< 1.0$, preventing character model clipping and framing the world naturally in portrait orientation.
     5. **Scalable Percentage Minimap:** Switched `CityMinimap.tsx` to percentage-based coordinates ($0\text{–}100\%$) across the $220\text{m}$ city district grid, sizing radar to `92px` on mobile and `120px` on desktop.
+
+- [x] **Issue 12: Walking Animation Malfunction Upon Exiting Sports Car**
+  - *Symptom:* When players dismounted the sports car (`[F]`), the walking animation stopped working. When moving on foot with WASD or joystick, the avatar glided stiffly with arms and legs frozen in an airborne leap pose.
+  - *Root Cause:*
+    1. Dismount vehicle elevation offset placed the avatar slightly above $y=0$, setting Rapier translation to $y \approx 1.25\text{m}$.
+    2. `PlayerPhysics.ts` ground detection had an overly strict ceiling (`pos.y <= 1.05m`), causing `isGrounded` to evaluate to `false` permanently (even on curbs or sidewalks).
+    3. In `LoungeWorld.ts`, `!isGrounded` was passed as `isJumping` to `avatar.update()`.
+    4. In `VoxelAvatar.ts`, `if (isJumping)` was placed after `if (isMoving)`, completely overwriting the walking arm/leg sinusoidal oscillation with the static jump pose.
+    5. `setSittingPose(false)` did not reset `walkTime`, leaving a discontinuous phase jump, and avatar heading was not aligned with vehicle yaw upon exit.
+  - *Fix:*
+    1. In `VoxelAvatar.ts`, restructured locomotion into a mutually exclusive state hierarchy (`if (isJumping) ... else if (isMoving) ... else ...`) with smooth `lerp` transitions.
+    2. Fully reset all limb rotations, positions, combat flags, and `walkTime = 0` in `setSittingPose(false)`.
+    3. In `PlayerPhysics.ts`, expanded ground detection ceiling to `pos.y <= 1.45m` and `Math.abs(linvel.y) < 0.6` to accommodate sidewalks and curbs, and explicitly set `isGrounded = true` in `setPosition()`.
+    4. In `LoungeWorld.ts`, snapped dismount coordinate cleanly to `exitPos.y = 0`, aligned avatar rotation to `carYaw`, cleared lingering inputs, and upgraded movement heading interpolation to shortest-arc angle difference wrapping.

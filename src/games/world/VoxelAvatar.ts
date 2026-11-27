@@ -215,17 +215,31 @@ export class VoxelAvatar {
   public setSittingPose(sitting: boolean) {
     this.isSitting = sitting;
     if (sitting) {
-      this.leftLegGroup.rotation.x = -Math.PI / 2;
-      this.rightLegGroup.rotation.x = -Math.PI / 2;
-      this.leftArmGroup.rotation.x = -Math.PI / 3;
-      this.rightArmGroup.rotation.x = -Math.PI / 3;
+      this.leftLegGroup.rotation.set(-Math.PI / 2, 0, 0);
+      this.rightLegGroup.rotation.set(-Math.PI / 2, 0, 0);
+      this.leftArmGroup.rotation.set(-Math.PI / 3, 0, 0);
+      this.rightArmGroup.rotation.set(-Math.PI / 3, 0, 0);
+      this.torsoGroup.rotation.set(0, 0, 0);
+      this.torsoGroup.position.set(0, 0.85, 0);
+      this.headGroup.rotation.set(0, 0, 0);
+      this.headGroup.position.set(0, 1.48, 0);
       this.group.position.y = 0.2;
     } else {
-      this.leftLegGroup.rotation.x = 0;
-      this.rightLegGroup.rotation.x = 0;
-      this.leftArmGroup.rotation.x = 0;
-      this.rightArmGroup.rotation.x = 0;
+      this.walkTime = 0;
+      this.leftLegGroup.rotation.set(0, 0, 0);
+      this.rightLegGroup.rotation.set(0, 0, 0);
+      this.leftArmGroup.rotation.set(0, 0, 0);
+      this.rightArmGroup.rotation.set(0, 0, 0);
+      this.torsoGroup.rotation.set(0, 0, 0);
+      this.torsoGroup.position.set(0, 0.85, 0);
+      this.headGroup.rotation.set(0, 0, 0);
+      this.headGroup.position.set(0, 1.48, 0);
       this.group.position.y = 0;
+      this.isHitStunned = false;
+      this.isPunching = false;
+      this.isKicking = false;
+      this.isGuarding = false;
+      this.isExecutingFinisher = false;
     }
   }
 
@@ -353,7 +367,21 @@ export class VoxelAvatar {
     const targetTilt = isSprinting && isMoving ? 0.18 : 0;
     this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, targetTilt, delta * 8);
 
-    if (isMoving) {
+    if (isJumping) {
+      if (isMoving) {
+        // Dynamic running jump: forward leap with staggered legs and raised arms
+        this.leftLegGroup.rotation.x = THREE.MathUtils.lerp(this.leftLegGroup.rotation.x, -0.65, delta * 12);
+        this.rightLegGroup.rotation.x = THREE.MathUtils.lerp(this.rightLegGroup.rotation.x, 0.55, delta * 12);
+        this.leftArmGroup.rotation.x = THREE.MathUtils.lerp(this.leftArmGroup.rotation.x, -1.2, delta * 12);
+        this.rightArmGroup.rotation.x = THREE.MathUtils.lerp(this.rightArmGroup.rotation.x, -1.2, delta * 12);
+      } else {
+        // Vertical jump tuck
+        this.leftLegGroup.rotation.x = THREE.MathUtils.lerp(this.leftLegGroup.rotation.x, -0.55, delta * 12);
+        this.rightLegGroup.rotation.x = THREE.MathUtils.lerp(this.rightLegGroup.rotation.x, 0.45, delta * 12);
+        this.leftArmGroup.rotation.x = THREE.MathUtils.lerp(this.leftArmGroup.rotation.x, -1.4, delta * 12);
+        this.rightArmGroup.rotation.x = THREE.MathUtils.lerp(this.rightArmGroup.rotation.x, -1.4, delta * 12);
+      }
+    } else if (isMoving) {
       const frequency = isSprinting ? 15 : 9.5;
       const amplitude = isSprinting ? 1.05 : 0.7;
       this.walkTime += delta * frequency;
@@ -375,13 +403,6 @@ export class VoxelAvatar {
       this.headGroup.position.y = 1.48 + breathing * 0.02;
       this.leftArmGroup.rotation.x = breathing * 0.06;
       this.rightArmGroup.rotation.x = -breathing * 0.06;
-    }
-
-    if (isJumping) {
-      this.leftLegGroup.rotation.x = -0.55;
-      this.rightLegGroup.rotation.x = 0.45;
-      this.leftArmGroup.rotation.x = -1.4;
-      this.rightArmGroup.rotation.x = -1.4;
     }
   }
 }

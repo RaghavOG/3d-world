@@ -1061,17 +1061,32 @@ export class LoungeWorld {
       this.scene.add(this.avatar.group);
 
       // Rotate vehicle exit offset by vehicle yaw so player always exits to the driver side
+      const carYaw = this.playerCar.group.rotation.y;
       const localExit = new THREE.Vector3(-2.2, 0, 0).applyAxisAngle(
         THREE.Object3D.DEFAULT_UP,
-        this.playerCar.group.rotation.y
+        carYaw
       );
       const exitPos = this.playerCar.group.position.clone().add(localExit);
+      exitPos.y = 0; // Snap cleanly to ground surface
+
       this.playerPosition.copy(exitPos);
       this.avatar.group.position.copy(this.playerPosition);
+      this.yaw = carYaw;
+      this.avatar.group.rotation.set(0, this.yaw, 0);
       this.avatar.group.visible = true;
 
+      // Clear input states to prevent sticky movement or drift upon dismounting
+      this.keys.forward = false;
+      this.keys.backward = false;
+      this.keys.left = false;
+      this.keys.right = false;
+      this.keys.jump = false;
+      this.virtualJoystick.x = 0;
+      this.virtualJoystick.y = 0;
+
       if (this.playerPhysics) {
-        this.playerPhysics.setPosition(exitPos.x, exitPos.y, exitPos.z);
+        this.playerPhysics.setPosition(exitPos.x, 0, exitPos.z);
+        this.playerPhysics.isGrounded = true;
       }
 
       if (this.onDrivingChange) this.onDrivingChange(false);
@@ -1679,11 +1694,10 @@ export class LoungeWorld {
 
     if (isMoving) {
       const targetAngle = Math.atan2(this._moveDir.x, this._moveDir.z);
-      this.avatar.group.rotation.y = THREE.MathUtils.lerp(
-        this.avatar.group.rotation.y,
-        targetAngle,
-        delta * 12
-      );
+      let angleDiff = targetAngle - this.avatar.group.rotation.y;
+      while (angleDiff > Math.PI) angleDiff -= Math.PI * 2;
+      while (angleDiff < -Math.PI) angleDiff += Math.PI * 2;
+      this.avatar.group.rotation.y += angleDiff * Math.min(1.0, delta * 14);
     }
 
     this.avatar.update(delta, isMoving, this.isSprinting, !isGrounded);
