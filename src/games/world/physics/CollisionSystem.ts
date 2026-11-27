@@ -4,7 +4,7 @@ import { PhysicsWorld } from './PhysicsWorld';
 export class CollisionSystem {
   private static instance: CollisionSystem;
   private physics: PhysicsWorld;
-  private chunkColliders: Map<number, RAPIER.RigidBody[]> = new Map();
+  private chunkColliders: Map<string, RAPIER.RigidBody[]> = new Map();
   private permanentColliders: RAPIER.RigidBody[] = [];
 
   private constructor() {
@@ -53,7 +53,7 @@ export class CollisionSystem {
    * Registers static colliders for a specific road chunk (buildings, trees, obstacles)
    */
   public registerChunkBuilding(
-    chunkIndex: number,
+    chunkId: string | number,
     x: number,
     y: number,
     z: number,
@@ -64,15 +64,16 @@ export class CollisionSystem {
   ) {
     if (!this.physics.isReady) return;
 
+    const key = String(chunkId);
     const body = this.physics.createStaticBox(x, y + height / 2, z, width, height, depth, rotY);
-    if (!this.chunkColliders.has(chunkIndex)) {
-      this.chunkColliders.set(chunkIndex, []);
+    if (!this.chunkColliders.has(key)) {
+      this.chunkColliders.set(key, []);
     }
-    this.chunkColliders.get(chunkIndex)!.push(body);
+    this.chunkColliders.get(key)!.push(body);
   }
 
   public registerChunkTree(
-    chunkIndex: number,
+    chunkId: string | number,
     x: number,
     y: number,
     z: number,
@@ -81,29 +82,31 @@ export class CollisionSystem {
   ) {
     if (!this.physics.isReady) return;
 
+    const key = String(chunkId);
     const body = this.physics.createStaticCylinder(x, y + height / 2, z, radius, height);
-    if (!this.chunkColliders.has(chunkIndex)) {
-      this.chunkColliders.set(chunkIndex, []);
+    if (!this.chunkColliders.has(key)) {
+      this.chunkColliders.set(key, []);
     }
-    this.chunkColliders.get(chunkIndex)!.push(body);
+    this.chunkColliders.get(key)!.push(body);
   }
 
   /**
    * Unregisters and removes all Rapier rigid bodies when a chunk is despawned
    */
-  public unregisterChunkColliders(chunkIndex: number) {
-    const bodies = this.chunkColliders.get(chunkIndex);
+  public unregisterChunkColliders(chunkId: string | number) {
+    const key = String(chunkId);
+    const bodies = this.chunkColliders.get(key);
     if (bodies) {
       bodies.forEach((body) => {
         this.physics.removeRigidBody(body);
       });
-      this.chunkColliders.delete(chunkIndex);
+      this.chunkColliders.delete(key);
     }
   }
 
   public clearAll() {
-    for (const [index] of this.chunkColliders) {
-      this.unregisterChunkColliders(index);
+    for (const [key] of this.chunkColliders) {
+      this.unregisterChunkColliders(key);
     }
     this.permanentColliders.forEach((b) => {
       this.physics.removeRigidBody(b);

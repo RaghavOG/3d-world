@@ -206,10 +206,10 @@ export class LoungeWorld {
       CollisionSystem.getInstance().initWorldColliders();
       this.vehiclePhysics = new VehiclePhysics(this.playerCar.group.position);
       this.playerPhysics = new PlayerPhysics(this.playerPosition);
-      this.chunkManager.updatePlayerPosition(this.playerPosition.z, 0);
+      this.chunkManager.updatePlayerPosition(this.playerPosition.x, this.playerPosition.z, 0, 0);
     });
 
-    this.chunkManager.updatePlayerPosition(this.playerPosition.z, 0);
+    this.chunkManager.updatePlayerPosition(this.playerPosition.x, this.playerPosition.z, 0, 0);
 
     this.spawnEntities();
     this.buildGameBuildings();
@@ -761,8 +761,16 @@ export class LoungeWorld {
 
     soundEngine.updateCarEngine(Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
 
-    // Predictive streaming ahead
-    this.chunkManager.updatePlayerPosition(this.playerCar.group.position.z, this.playerCar.speed);
+    // 2D Predictive streaming ahead
+    const carRotY = this.playerCar.group.rotation.y;
+    const speedX = Math.sin(carRotY) * this.playerCar.speed;
+    const speedZ = Math.cos(carRotY) * this.playerCar.speed;
+    this.chunkManager.updatePlayerPosition(
+      this.playerCar.group.position.x,
+      this.playerCar.group.position.z,
+      speedX,
+      speedZ
+    );
 
     this.carProximityRing.position.copy(this.playerCar.group.position);
     this.carProximityRing.position.y = 0.04;
@@ -834,7 +842,7 @@ export class LoungeWorld {
     }
 
     this.avatar.update(delta, isMoving, this.isSprinting, !isGrounded);
-    this.chunkManager.updatePlayerPosition(this.playerPosition.z, 0);
+    this.chunkManager.updatePlayerPosition(this.playerPosition.x, this.playerPosition.z, 0, 0);
 
     // Follow camera
     const camOffset = new THREE.Vector3(
