@@ -1,6 +1,8 @@
 import * as THREE from 'three';
 import { GameId } from '@/lib/types';
 import { soundEngine } from '@/lib/soundEngine';
+import { VoxelAvatar } from './VoxelAvatar';
+import { VoxelVehicle } from './VoxelVehicle';
 
 export interface StationData {
   id: GameId;
@@ -20,13 +22,22 @@ export class LoungeWorld {
   private animFrameId: number | null = null;
   private clock: THREE.Clock;
 
-  // Player state
-  public playerPosition = new THREE.Vector3(0, 1.7, 5);
-  public playerVelocity = new THREE.Vector3(0, 0, 0);
-  public yaw = 0; // Horizontal rotation
-  public pitch = 0; // Vertical rotation
-  public speed = 7.5;
+  // Player & Avatar
+  public avatar!: VoxelAvatar;
+  public playerPosition = new THREE.Vector3(0, 0, 12);
+  public yaw = 0;
+  public pitch = 0.22;
+  public speed = 8.0;
   public isSprinting = false;
+  public isJumping = false;
+  public verticalVelocity = 0;
+
+  // Driveable Vehicle System
+  public playerCar!: VoxelVehicle;
+  public isDriving = false;
+  public nearbyCar = false;
+  private cameraDistance = 5.2;
+  private cameraHeight = 2.6;
 
   // Input states
   public keys = {
@@ -34,28 +45,32 @@ export class LoungeWorld {
     backward: false,
     left: false,
     right: false,
+    jump: false,
+    handbrake: false,
   };
-  public virtualJoystick = { x: 0, y: 0 }; // For mobile touch joystick
+  public virtualJoystick = { x: 0, y: 0 };
 
-  // Interaction & Proximity
+  // Stations & Proximity
   public stations: StationData[] = [];
   public stationObjects: THREE.Group[] = [];
   public currentNearbyStation: StationData | null = null;
   public onProximityChange?: (station: StationData | null) => void;
+  public onDrivingChange?: (isDriving: boolean) => void;
 
-  // Pointer dragging for camera look
+  // Pointer dragging
   private isPointerDown = false;
   private prevPointerX = 0;
   private prevPointerY = 0;
 
-  // Reusable vectors for zero allocation tick loop
+  // Zero-allocation reusable vectors
   private _forward = new THREE.Vector3();
   private _right = new THREE.Vector3();
   private _moveDir = new THREE.Vector3();
+  private _camTarget = new THREE.Vector3();
 
   constructor() {
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(65, 1, 0.1, 150);
+    this.camera = new THREE.PerspectiveCamera(65, 1, 0.1, 300);
     this.clock = new THREE.Clock();
     this.initStationDefinitions();
   }
@@ -63,12 +78,21 @@ export class LoungeWorld {
   private initStationDefinitions() {
     this.stations = [
       {
+        id: 'wwe-fighters',
+        title: 'WWE WrestleColosseum',
+        category: 'Combat Arena',
+        status: 'Playable',
+        icon: '🥊⚡',
+        position: new THREE.Vector3(0, 0, -22),
+        color: 0xf43f5e,
+      },
+      {
         id: 'tictactoe-3d',
-        title: '3D Tic-Tac-Toe',
-        category: 'Tabletop',
+        title: '3D Cyber Arcade',
+        category: 'Tabletop Arcade',
         status: 'Playable',
         icon: '❌⭕',
-        position: new THREE.Vector3(-9, 0, -6),
+        position: new THREE.Vector3(-18, 0, -6),
         color: 0x00f0ff,
       },
       {
@@ -77,16 +101,16 @@ export class LoungeWorld {
         category: 'Tabletop',
         status: 'In Development',
         icon: '🔴🟡',
-        position: new THREE.Vector3(-9, 0, 2),
+        position: new THREE.Vector3(-18, 0, 8),
         color: 0xf43f5e,
       },
       {
         id: 'chess-3d',
-        title: '3D Chess Pavilion',
+        title: 'Grand Chess Pavilion',
         category: 'Tabletop',
         status: 'Planned',
         icon: '♟️',
-        position: new THREE.Vector3(-9, 0, 10),
+        position: new THREE.Vector3(-18, 0, 22),
         color: 0xf59e0b,
       },
       {
@@ -95,62 +119,35 @@ export class LoungeWorld {
         category: 'Arcade',
         status: 'In Development',
         icon: '🧱',
-        position: new THREE.Vector3(9, 0, -6),
+        position: new THREE.Vector3(18, 0, -6),
         color: 0x10b981,
       },
       {
         id: 'air-hockey',
-        title: '3D Air Hockey',
+        title: 'Air Hockey Lounge',
         category: 'Sports',
         status: 'In Development',
         icon: '🏒',
-        position: new THREE.Vector3(9, 0, 2),
+        position: new THREE.Vector3(18, 0, 8),
         color: 0x38bdf8,
       },
       {
         id: 'bowling',
-        title: 'Ten-Pin Bowling',
+        title: 'Ten-Pin Bowling Palace',
         category: 'Sports',
         status: 'Planned',
         icon: '🎳',
-        position: new THREE.Vector3(9, 0, 10),
+        position: new THREE.Vector3(18, 0, 22),
         color: 0xa855f7,
       },
       {
-        id: 'mini-golf',
-        title: '3D Mini Golf',
-        category: 'Sports',
-        status: 'Planned',
-        icon: '⛳',
-        position: new THREE.Vector3(0, 0, -12),
-        color: 0x22c55e,
-      },
-      {
         id: 'pool-8ball',
-        title: '8-Ball Billiards',
+        title: '8-Ball Billiards Club',
         category: 'Sports',
         status: 'Planned',
         icon: '🎱',
-        position: new THREE.Vector3(0, 0, 12),
+        position: new THREE.Vector3(0, 0, 30),
         color: 0x059669,
-      },
-      {
-        id: 'darts-501',
-        title: 'Darts 501',
-        category: 'Target',
-        status: 'In Development',
-        icon: '🎯',
-        position: new THREE.Vector3(-14, 0, -12),
-        color: 0xe11d48,
-      },
-      {
-        id: 'basketball',
-        title: 'Basketball Shootout',
-        category: 'Sports',
-        status: 'Planned',
-        icon: '🏀',
-        position: new THREE.Vector3(14, 0, -12),
-        color: 0xea580c,
       },
     ];
   }
@@ -177,160 +174,230 @@ export class LoungeWorld {
     this.camera.updateProjectionMatrix();
 
     this.setupLighting();
-    this.buildLoungeArchitecture();
-    this.buildGameStations();
+    this.buildCityInfrastructure();
+    this.spawnEntities();
+    this.buildGameBuildings();
     this.setupEventListeners();
 
     this.animate();
   }
 
   private setupLighting() {
-    // Atmospheric ambient light
-    const ambient = new THREE.AmbientLight(0x1a2236, 1.2);
+    const ambient = new THREE.AmbientLight(0x1e293b, 1.4);
     this.scene.add(ambient);
 
-    // Warm main chandelier over rotunda
-    const mainLight = new THREE.PointLight(0xffffff, 2.5, 45);
-    mainLight.position.set(0, 8, 0);
-    mainLight.castShadow = true;
-    this.scene.add(mainLight);
-
-    // Accent directional light for gentle shadows
-    const dir = new THREE.DirectionalLight(0x94a3b8, 1.0);
-    dir.position.set(15, 25, 10);
-    dir.castShadow = true;
-    this.scene.add(dir);
+    const sun = new THREE.DirectionalLight(0xffffff, 1.2);
+    sun.position.set(40, 60, 30);
+    sun.castShadow = true;
+    sun.shadow.mapSize.width = 2048;
+    sun.shadow.mapSize.height = 2048;
+    this.scene.add(sun);
   }
 
-  private buildLoungeArchitecture() {
-    // 1. Polished Reflective Dark Floor
-    const floorGeo = new THREE.PlaneGeometry(60, 60);
-    const floorMat = new THREE.MeshStandardMaterial({
-      color: 0x090b12,
-      roughness: 0.25,
-      metalness: 0.8,
+  private spawnEntities() {
+    // 1. Minecraft User Avatar
+    this.avatar = new VoxelAvatar({
+      skinColor: 0xffdbac,
+      shirtColor: 0x00f0ff,
+      pantsColor: 0x1e293b,
+      hairColor: 0x3e2723,
     });
-    const floor = new THREE.Mesh(floorGeo, floorMat);
-    floor.rotation.x = -Math.PI / 2;
-    floor.receiveShadow = true;
-    this.scene.add(floor);
+    this.avatar.group.position.copy(this.playerPosition);
+    this.scene.add(this.avatar.group);
 
-    // Subtle neon grid border lines on floor
-    const gridHelper = new THREE.GridHelper(56, 28, 0x00f0ff, 0x18233a);
-    gridHelper.position.y = 0.01;
-    this.scene.add(gridHelper);
+    // 2. Driveable Voxel Sports Car parked on the main road
+    this.playerCar = new VoxelVehicle(0x00f0ff);
+    this.playerCar.group.position.set(3.2, 0, 10);
+    this.playerCar.group.rotation.y = 0;
+    this.scene.add(this.playerCar.group);
 
-    // 2. Central Rotunda Monument
-    const rotundaGeo = new THREE.CylinderGeometry(3.5, 4.0, 0.4, 32);
-    const rotundaMat = new THREE.MeshStandardMaterial({
-      color: 0x111625,
-      roughness: 0.3,
-      metalness: 0.85,
+    // 3. Ambient NPC traffic cars
+    const npcColors = [0xf43f5e, 0xf59e0b, 0x10b981, 0x8b5cf6];
+    const npcZPositions = [-25, -10, 5, 20];
+    npcColors.forEach((color, i) => {
+      const npcCar = new VoxelVehicle(color);
+      npcCar.group.position.set(-3.2, 0, npcZPositions[i]);
+      npcCar.group.rotation.y = Math.PI; // Driving opposite lane
+      this.scene.add(npcCar.group);
     });
-    const rotunda = new THREE.Mesh(rotundaGeo, rotundaMat);
-    rotunda.position.set(0, 0.2, 0);
-    rotunda.receiveShadow = true;
-    this.scene.add(rotunda);
+  }
 
-    // Floating Crystalline Logo
-    const crystalGeo = new THREE.OctahedronGeometry(1.2, 0);
-    const crystalMat = new THREE.MeshStandardMaterial({
-      color: 0x00f0ff,
-      roughness: 0.1,
-      metalness: 0.9,
-      emissive: 0x003344,
-      emissiveIntensity: 0.8,
-      wireframe: true,
-    });
-    const crystal = new THREE.Mesh(crystalGeo, crystalMat);
-    crystal.position.set(0, 2.6, 0);
-    crystal.name = 'monumentCrystal';
-    this.scene.add(crystal);
+  private buildCityInfrastructure() {
+    // 1. Asphalt Main Boulevard (North-South Avenue)
+    const roadGeo = new THREE.PlaneGeometry(14, 140);
+    const roadMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.8 });
+    const road = new THREE.Mesh(roadGeo, roadMat);
+    road.rotation.x = -Math.PI / 2;
+    road.position.set(0, 0.02, 0);
+    road.receiveShadow = true;
+    this.scene.add(road);
 
-    // Perimeter boundary walls with glass glow
-    const wallMat = new THREE.MeshStandardMaterial({
-      color: 0x070910,
-      roughness: 0.5,
-      metalness: 0.6,
-    });
-
-    const createWall = (x: number, z: number, w: number, d: number) => {
-      const wall = new THREE.Mesh(new THREE.BoxGeometry(w, 5, d), wallMat);
-      wall.position.set(x, 2.5, z);
-      wall.receiveShadow = true;
-      this.scene.add(wall);
+    // Yellow Double Center Lines
+    const yellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
+    const createStripe = (x: number) => {
+      const stripe = new THREE.Mesh(new THREE.PlaneGeometry(0.18, 138), yellowMat);
+      stripe.rotation.x = -Math.PI / 2;
+      stripe.position.set(x, 0.03, 0);
+      this.scene.add(stripe);
     };
+    createStripe(-0.15);
+    createStripe(0.15);
 
-    createWall(0, -28, 56, 1);
-    createWall(0, 28, 56, 1);
-    createWall(-28, 0, 1, 56);
-    createWall(28, 0, 1, 56);
+    // White dashed outer lane lines
+    const whiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    for (let z = -65; z < 65; z += 6) {
+      const dash1 = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 3), whiteMat);
+      dash1.rotation.x = -Math.PI / 2;
+      dash1.position.set(-3.5, 0.03, z);
 
-    // Architectural Glow Pillars
-    const pillarPositions = [
-      [-16, -16], [-16, 16], [16, -16], [16, 16],
-      [-5, -5], [-5, 5], [5, -5], [5, 5],
-    ];
+      const dash2 = new THREE.Mesh(new THREE.PlaneGeometry(0.16, 3), whiteMat);
+      dash2.rotation.x = -Math.PI / 2;
+      dash2.position.set(3.5, 0.03, z);
 
-    const pillarGeo = new THREE.CylinderGeometry(0.5, 0.6, 6, 16);
-    const pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x121726,
-      roughness: 0.3,
-      metalness: 0.7,
-    });
+      this.scene.add(dash1, dash2);
+    }
 
-    pillarPositions.forEach(([px, pz]) => {
-      const pillar = new THREE.Mesh(pillarGeo, pillarMat);
-      pillar.position.set(px, 3, pz);
-      pillar.castShadow = true;
-      this.scene.add(pillar);
+    // 2. Sidewalks on both sides
+    const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.7 });
+    const createSidewalk = (x: number) => {
+      const sidewalk = new THREE.Mesh(new THREE.BoxGeometry(6, 0.25, 140), sidewalkMat);
+      sidewalk.position.set(x, 0.12, 0);
+      sidewalk.receiveShadow = true;
+      this.scene.add(sidewalk);
+    };
+    createSidewalk(-10);
+    createSidewalk(10);
 
-      // Vertical LED strip on pillar
-      const light = new THREE.PointLight(0x00f0ff, 1.2, 10);
-      light.position.set(px, 2.5, pz);
-      this.scene.add(light);
-    });
+    // 3. Voxel Trees alongside sidewalks
+    for (let z = -60; z <= 60; z += 12) {
+      this.createVoxelTree(-12.5, z);
+      this.createVoxelTree(12.5, z);
+    }
+
+    // 4. Modern Streetlights
+    const lampMat = new THREE.MeshStandardMaterial({ color: 0x475569, metalness: 0.8 });
+    for (let z = -55; z <= 55; z += 18) {
+      this.createStreetlamp(-7.4, z, 0);
+      this.createStreetlamp(7.4, z, Math.PI);
+    }
   }
 
-  private buildGameStations() {
+  private createVoxelTree(x: number, z: number) {
+    const tree = new THREE.Group();
+    tree.position.set(x, 0, z);
+
+    // Wood Trunk (0.5 x 2.4 x 0.5)
+    const trunk = new THREE.Mesh(
+      new THREE.BoxGeometry(0.6, 2.4, 0.6),
+      new THREE.MeshStandardMaterial({ color: 0x78350f, roughness: 0.9 })
+    );
+    trunk.position.y = 1.2;
+    trunk.castShadow = true;
+    tree.add(trunk);
+
+    // Voxel Leaves Layers (Green cubes)
+    const leafMat = new THREE.MeshStandardMaterial({ color: 0x15803d, roughness: 0.7 });
+    const leaves1 = new THREE.Mesh(new THREE.BoxGeometry(2.4, 1.2, 2.4), leafMat);
+    leaves1.position.y = 2.8;
+    leaves1.castShadow = true;
+
+    const leaves2 = new THREE.Mesh(new THREE.BoxGeometry(1.6, 1.0, 1.6), leafMat);
+    leaves2.position.y = 3.7;
+    leaves2.castShadow = true;
+
+    tree.add(leaves1, leaves2);
+    this.scene.add(tree);
+  }
+
+  private createStreetlamp(x: number, z: number, rotY: number) {
+    const lamp = new THREE.Group();
+    lamp.position.set(x, 0, z);
+    lamp.rotation.y = rotY;
+
+    // Pole
+    const pole = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.08, 0.1, 4.5, 12),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 })
+    );
+    pole.position.y = 2.25;
+    pole.castShadow = true;
+
+    // Overhang arm
+    const arm = new THREE.Mesh(
+      new THREE.BoxGeometry(0.08, 0.08, 1.2),
+      new THREE.MeshStandardMaterial({ color: 0x334155, metalness: 0.8 })
+    );
+    arm.position.set(0, 4.5, 0.5);
+
+    // Light bulb
+    const bulb = new THREE.Mesh(
+      new THREE.SphereGeometry(0.2, 12, 12),
+      new THREE.MeshBasicMaterial({ color: 0x00f0ff })
+    );
+    bulb.position.set(0, 4.4, 1.0);
+
+    const point = new THREE.PointLight(0x00f0ff, 1.2, 12);
+    point.position.set(0, 4.4, 1.0);
+
+    lamp.add(pole, arm, bulb, point);
+    this.scene.add(lamp);
+  }
+
+  private buildGameBuildings() {
     this.stationObjects = [];
 
     this.stations.forEach((st) => {
       const group = new THREE.Group();
       group.position.copy(st.position);
 
-      // Station pedestal table
-      const tableGeo = new THREE.CylinderGeometry(1.8, 2.2, 0.8, 32);
-      const tableMat = new THREE.MeshStandardMaterial({
-        color: 0x0f1422,
-        roughness: 0.3,
-        metalness: 0.8,
-      });
-      const table = new THREE.Mesh(tableGeo, tableMat);
-      table.position.y = 0.4;
-      table.castShadow = true;
-      table.receiveShadow = true;
-      group.add(table);
+      if (st.id === 'wwe-fighters') {
+        // Grand WrestleColosseum Stadium
+        const stadium = new THREE.Mesh(
+          new THREE.CylinderGeometry(8, 9, 4, 32),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.5, metalness: 0.7 })
+        );
+        stadium.position.y = 2;
+        stadium.castShadow = true;
+        group.add(stadium);
 
-      // Glowing station edge ring
-      const ringGeo = new THREE.RingGeometry(2.1, 2.3, 32);
-      const ringMat = new THREE.MeshBasicMaterial({
-        color: st.color,
-        side: THREE.DoubleSide,
-      });
-      const ring = new THREE.Mesh(ringGeo, ringMat);
-      ring.rotation.x = -Math.PI / 2;
-      ring.position.y = 0.02;
-      group.add(ring);
+        // Entrance Portal
+        const portal = new THREE.Mesh(
+          new THREE.BoxGeometry(3.5, 3, 2),
+          new THREE.MeshStandardMaterial({ color: 0xf43f5e, emissive: 0x881337 })
+        );
+        portal.position.set(0, 1.5, 8);
+        group.add(portal);
 
-      // Holographic Floating Icon Billboard
+        // Spotlights
+        const spot = new THREE.SpotLight(0xf43f5e, 4, 30, Math.PI / 4);
+        spot.position.set(0, 12, 0);
+        group.add(spot);
+      } else {
+        // Arcade Pavilion Building
+        const bldg = new THREE.Mesh(
+          new THREE.BoxGeometry(7, 6, 7),
+          new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.8 })
+        );
+        bldg.position.y = 3;
+        bldg.castShadow = true;
+        group.add(bldg);
+
+        // Glass Frontage with glow
+        const glass = new THREE.Mesh(
+          new THREE.BoxGeometry(5, 4, 0.2),
+          new THREE.MeshBasicMaterial({ color: st.color, transparent: true, opacity: 0.4 })
+        );
+        glass.position.set(0, 2.5, 3.51);
+        group.add(glass);
+      }
+
+      // Billboard
       const canvas = document.createElement('canvas');
       canvas.width = 256;
       canvas.height = 128;
       const ctx = canvas.getContext('2d')!;
 
-      // Background rounded pill
-      ctx.fillStyle = 'rgba(10, 14, 24, 0.85)';
+      ctx.fillStyle = 'rgba(10, 14, 24, 0.9)';
       ctx.strokeStyle = st.status === 'Playable' ? '#00f0ff' : '#475569';
       ctx.lineWidth = 4;
       ctx.beginPath();
@@ -338,71 +405,48 @@ export class LoungeWorld {
       ctx.fill();
       ctx.stroke();
 
-      // Text
       ctx.fillStyle = '#ffffff';
-      ctx.font = 'bold 26px sans-serif';
+      ctx.font = 'bold 22px sans-serif';
       ctx.textAlign = 'center';
       ctx.fillText(st.title, 128, 55);
 
       ctx.fillStyle = st.status === 'Playable' ? '#10b981' : '#94a3b8';
-      ctx.font = 'bold 18px sans-serif';
-      ctx.fillText(st.status === 'Playable' ? '● PLAYABLE' : 'COMING SOON', 128, 90);
+      ctx.font = 'bold 16px sans-serif';
+      ctx.fillText(st.status === 'Playable' ? '● PLAY NOW' : 'COMING SOON', 128, 90);
 
       const billboardTex = new THREE.CanvasTexture(canvas);
-      const billboardGeo = new THREE.PlaneGeometry(2.2, 1.1);
-      const billboardMat = new THREE.MeshBasicMaterial({
-        map: billboardTex,
-        transparent: true,
-      });
-      const billboard = new THREE.Mesh(billboardGeo, billboardMat);
-      billboard.position.y = 2.4;
+      const billboard = new THREE.Mesh(
+        new THREE.PlaneGeometry(3.0, 1.5),
+        new THREE.MeshBasicMaterial({ map: billboardTex, transparent: true })
+      );
+      billboard.position.y = 5.5;
       billboard.name = 'billboard';
       group.add(billboard);
-
-      // Station specific mini procedural item on table
-      if (st.id === 'tictactoe-3d') {
-        const miniX = new THREE.Mesh(
-          new THREE.BoxGeometry(0.15, 0.15, 0.8),
-          new THREE.MeshStandardMaterial({ color: 0x00f0ff, emissive: 0x004455 })
-        );
-        miniX.rotation.y = Math.PI / 4;
-        miniX.position.set(-0.3, 0.9, 0);
-
-        const miniO = new THREE.Mesh(
-          new THREE.TorusGeometry(0.3, 0.08, 16, 24),
-          new THREE.MeshStandardMaterial({ color: 0xffb703, emissive: 0x442c00 })
-        );
-        miniO.rotation.x = Math.PI / 2;
-        miniO.position.set(0.3, 0.9, 0);
-
-        group.add(miniX, miniO);
-      } else if (st.id === 'pool-8ball') {
-        const felt = new THREE.Mesh(
-          new THREE.BoxGeometry(2.2, 0.1, 1.4),
-          new THREE.MeshStandardMaterial({ color: 0x065f46 })
-        );
-        felt.position.y = 0.85;
-        group.add(felt);
-      } else if (st.id === 'bowling') {
-        const lane = new THREE.Mesh(
-          new THREE.BoxGeometry(0.8, 0.08, 2.4),
-          new THREE.MeshStandardMaterial({ color: 0xb45309 })
-        );
-        lane.position.y = 0.84;
-        group.add(lane);
-      } else {
-        // Generic glowing podium sphere
-        const sphere = new THREE.Mesh(
-          new THREE.SphereGeometry(0.35, 16, 16),
-          new THREE.MeshStandardMaterial({ color: st.color, emissive: st.color, emissiveIntensity: 0.3 })
-        );
-        sphere.position.y = 1.0;
-        group.add(sphere);
-      }
 
       this.scene.add(group);
       this.stationObjects.push(group);
     });
+  }
+
+  public toggleDriveMode() {
+    if (this.isDriving) {
+      // Exit vehicle
+      this.isDriving = false;
+      soundEngine.stopCarEngine();
+      this.avatar.group.visible = true;
+      this.playerPosition.copy(this.playerCar.group.position).add(new THREE.Vector3(-2.2, 0, 0));
+      this.avatar.group.position.copy(this.playerPosition);
+      if (this.onDrivingChange) this.onDrivingChange(false);
+    } else {
+      // Enter vehicle if near
+      const dist = this.playerPosition.distanceTo(this.playerCar.group.position);
+      if (dist < 4.5) {
+        this.isDriving = true;
+        this.avatar.group.visible = false;
+        soundEngine.startCarEngine();
+        if (this.onDrivingChange) this.onDrivingChange(true);
+      }
+    }
   }
 
   private setupEventListeners() {
@@ -418,6 +462,11 @@ export class LoungeWorld {
   }
 
   private onKeyDown = (e: KeyboardEvent) => {
+    if (e.code === 'KeyF') {
+      this.toggleDriveMode();
+      return;
+    }
+
     switch (e.code) {
       case 'KeyW':
       case 'ArrowUp':
@@ -438,6 +487,14 @@ export class LoungeWorld {
       case 'ShiftLeft':
       case 'ShiftRight':
         this.isSprinting = true;
+        break;
+      case 'Space':
+        if (this.isDriving) {
+          this.keys.handbrake = true;
+        } else if (!this.isJumping) {
+          this.isJumping = true;
+          this.verticalVelocity = 8.0;
+        }
         break;
     }
   };
@@ -464,6 +521,9 @@ export class LoungeWorld {
       case 'ShiftRight':
         this.isSprinting = false;
         break;
+      case 'Space':
+        this.keys.handbrake = false;
+        break;
     }
   };
 
@@ -482,7 +542,7 @@ export class LoungeWorld {
 
     this.yaw -= deltaX * 0.0035;
     this.pitch -= deltaY * 0.0035;
-    this.pitch = Math.max(-Math.PI / 3, Math.min(Math.PI / 3, this.pitch));
+    this.pitch = Math.max(-0.2, Math.min(Math.PI / 3, this.pitch));
   };
 
   private onPointerUp = () => {
@@ -503,36 +563,31 @@ export class LoungeWorld {
     if (!station) return;
 
     soundEngine.playPlace('X');
-    // Position player slightly in front of the station
-    const offset = new THREE.Vector3(0, 0, 3.2);
-    this.playerPosition.copy(station.position).add(offset);
-    this.playerPosition.y = 1.7;
-
-    // Face the station table
-    this.yaw = Math.PI;
-    this.pitch = -0.15;
+    if (this.isDriving) {
+      this.playerCar.group.position.copy(station.position).add(new THREE.Vector3(0, 0, 8));
+      this.playerCar.speed = 0;
+    } else {
+      this.playerPosition.copy(station.position).add(new THREE.Vector3(0, 0, 8));
+      this.avatar.group.position.copy(this.playerPosition);
+    }
   }
 
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
     const delta = this.clock.getDelta();
 
-    this.updateMovement(delta);
-    this.checkProximity();
-
-    // Rotate central crystalline monument
-    const crystal = this.scene.getObjectByName('monumentCrystal');
-    if (crystal) {
-      crystal.rotation.y += delta * 0.8;
-      crystal.rotation.x += delta * 0.4;
+    if (this.isDriving) {
+      this.updateDriving(delta);
+    } else {
+      this.updateWalking(delta);
     }
+
+    this.checkProximity();
 
     // Billboards face camera
     this.stationObjects.forEach((stObj) => {
       const bb = stObj.getObjectByName('billboard');
-      if (bb) {
-        bb.lookAt(this.camera.position);
-      }
+      if (bb) bb.lookAt(this.camera.position);
     });
 
     if (this.renderer) {
@@ -540,7 +595,35 @@ export class LoungeWorld {
     }
   };
 
-  private updateMovement(delta: number) {
+  private updateDriving(delta: number) {
+    let throttle = 0;
+    if (this.keys.forward || this.virtualJoystick.y < -0.2) throttle = 1;
+    if (this.keys.backward || this.virtualJoystick.y > 0.2) throttle = -1;
+
+    let steer = 0;
+    if (this.keys.left || this.virtualJoystick.x < -0.2) steer = -1;
+    if (this.keys.right || this.virtualJoystick.x > 0.2) steer = 1;
+
+    this.playerCar.update(delta, throttle, steer, this.keys.handbrake);
+    soundEngine.updateCarEngine(Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
+
+    // Follow camera behind car
+    const carPos = this.playerCar.group.position;
+    const carRot = this.playerCar.group.rotation.y;
+
+    const followDist = 8.5 + (Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed) * 3.0;
+    const camOffset = new THREE.Vector3(
+      -Math.sin(carRot) * followDist,
+      3.8,
+      -Math.cos(carRot) * followDist
+    );
+
+    this.camera.position.copy(carPos).add(camOffset);
+    this._camTarget.copy(carPos).add(new THREE.Vector3(0, 1.2, 0));
+    this.camera.lookAt(this._camTarget);
+  }
+
+  private updateWalking(delta: number) {
     const currentSpeed = (this.isSprinting ? this.speed * 1.6 : this.speed) * delta;
 
     this._forward.set(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
@@ -548,13 +631,11 @@ export class LoungeWorld {
 
     this._moveDir.set(0, 0, 0);
 
-    // Keyboard movement
     if (this.keys.forward) this._moveDir.add(this._forward);
     if (this.keys.backward) this._moveDir.sub(this._forward);
     if (this.keys.right) this._moveDir.add(this._right);
     if (this.keys.left) this._moveDir.sub(this._right);
 
-    // Virtual Joystick movement (Mobile touch)
     if (Math.abs(this.virtualJoystick.y) > 0.1) {
       this._moveDir.addScaledVector(this._forward, -this.virtualJoystick.y);
     }
@@ -562,34 +643,52 @@ export class LoungeWorld {
       this._moveDir.addScaledVector(this._right, this.virtualJoystick.x);
     }
 
-    if (this._moveDir.lengthSq() > 0.001) {
+    const isMoving = this._moveDir.lengthSq() > 0.001;
+
+    if (isMoving) {
       this._moveDir.normalize();
       this.playerPosition.addScaledVector(this._moveDir, currentSpeed);
+
+      const targetAngle = Math.atan2(this._moveDir.x, this._moveDir.z);
+      this.avatar.group.rotation.y = THREE.MathUtils.lerp(
+        this.avatar.group.rotation.y,
+        targetAngle,
+        delta * 12
+      );
     }
 
-    // Constrain within lounge room bounds (-26 to 26)
-    this.playerPosition.x = Math.max(-25, Math.min(25, this.playerPosition.x));
-    this.playerPosition.z = Math.max(-25, Math.min(25, this.playerPosition.z));
-    this.playerPosition.y = 1.7;
+    if (this.isJumping) {
+      this.playerPosition.y += this.verticalVelocity * delta;
+      this.verticalVelocity -= 22 * delta;
+      if (this.playerPosition.y <= 0) {
+        this.playerPosition.y = 0;
+        this.isJumping = false;
+        this.verticalVelocity = 0;
+      }
+    }
 
-    // Update camera position and orientation
-    this.camera.position.copy(this.playerPosition);
+    this.avatar.group.position.copy(this.playerPosition);
+    this.avatar.update(delta, isMoving, this.isSprinting, this.isJumping);
 
-    const lookTarget = new THREE.Vector3(
-      Math.sin(this.yaw) * Math.cos(this.pitch),
-      Math.sin(this.pitch),
-      -Math.cos(this.yaw) * Math.cos(this.pitch)
-    ).add(this.playerPosition);
+    // Follow camera
+    const camOffset = new THREE.Vector3(
+      Math.sin(this.yaw) * this.cameraDistance * Math.cos(this.pitch),
+      this.cameraHeight + Math.sin(this.pitch) * this.cameraDistance,
+      Math.cos(this.yaw) * this.cameraDistance * Math.cos(this.pitch)
+    );
 
-    this.camera.lookAt(lookTarget);
+    this.camera.position.copy(this.playerPosition).add(camOffset);
+    this._camTarget.copy(this.playerPosition).add(new THREE.Vector3(0, 1.4, 0));
+    this.camera.lookAt(this._camTarget);
   }
 
   private checkProximity() {
+    const checkPos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
     let closestStation: StationData | null = null;
-    let minDistance = 4.2; // Interaction radius
+    let minDistance = 7.0; // Building entrance detection radius
 
     for (const station of this.stations) {
-      const dist = this.playerPosition.distanceTo(station.position);
+      const dist = checkPos.distanceTo(station.position);
       if (dist < minDistance) {
         minDistance = dist;
         closestStation = station;

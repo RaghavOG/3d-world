@@ -1,5 +1,6 @@
 export type GameId = 
   | 'tictactoe-3d'
+  | 'wwe-fighters'
   | 'connect4-3d'
   | 'tower-stacker'
   | 'air-hockey'
@@ -18,7 +19,7 @@ export type GameId =
 export interface GameInfo {
   id: GameId;
   title: string;
-  category: 'Tabletop' | 'Target & Alley' | 'Sports & Physics';
+  category: 'Tabletop' | 'Target & Alley' | 'Sports & Physics' | 'Combat & Action';
   difficulty: 'Easy' | 'Medium' | 'Advanced';
   status: 'Playable' | 'In Development' | 'Planned';
   description: string;

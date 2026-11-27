@@ -14,6 +14,15 @@ interface GameSelectorModalProps {
 
 export const CATALOG: GameInfo[] = [
   {
+    id: 'wwe-fighters',
+    title: '3D WWE Fighters',
+    category: 'Combat & Action',
+    difficulty: 'Medium',
+    status: 'Playable',
+    description: '3D wrestling arena with jabs, dropkicks, defensive blocks, and cinematic finisher slams.',
+    icon: '🥊⚡',
+  },
+  {
     id: 'tictactoe-3d',
     title: '3D Tic-Tac-Toe',
     category: 'Tabletop',

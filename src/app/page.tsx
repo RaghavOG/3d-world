@@ -4,16 +4,16 @@ import React, { useState } from 'react';
 import { Navbar } from '@/components/Navbar';
 import { WorldCanvas } from '@/components/WorldCanvas';
 import { GameCanvas } from '@/components/GameCanvas';
+import { WWECombatCanvas } from '@/components/WWECombatCanvas';
 import { GameSelectorModal } from '@/components/GameSelectorModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { GameId } from '@/lib/types';
-import { ArrowLeft, Compass, Eye } from 'lucide-react';
+import { ArrowLeft } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 export default function Home() {
-  // 'world' = 3D Roaming Virtual Lounge; 'game' = In-game 3D arena
   const [viewMode, setViewMode] = useState<'world' | 'game'>('world');
-  const [activeGameId, setActiveGameId] = useState<GameId>('tictactoe-3d');
+  const [activeGameId, setActiveGameId] = useState<GameId>('wwe-fighters');
   const [isGamesOpen, setIsGamesOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
 
@@ -27,11 +27,18 @@ export default function Home() {
     setViewMode('world');
   };
 
+  const getGameTitle = () => {
+    if (viewMode === 'world') return '3D City & Drive';
+    if (activeGameId === 'wwe-fighters') return '3D WWE Fighters';
+    if (activeGameId === 'tictactoe-3d') return '3D Tic-Tac-Toe';
+    return '3D Game Arena';
+  };
+
   return (
     <main className="relative w-full h-full min-h-screen overflow-hidden bg-lounge-900">
       {/* Top Navbar */}
       <Navbar
-        currentGameTitle={viewMode === 'world' ? '3D Roaming Lounge' : '3D Tic-Tac-Toe'}
+        currentGameTitle={getGameTitle()}
         onOpenGames={() => setIsGamesOpen(true)}
         onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
         onResetGame={() => {
@@ -41,7 +48,7 @@ export default function Home() {
         }}
       />
 
-      {/* Main Viewport: Either 3D Roaming World or Specific Game */}
+      {/* Main Viewport */}
       {viewMode === 'world' ? (
         <WorldCanvas onLaunchGame={handleLaunchGame} />
       ) : (
@@ -52,10 +59,15 @@ export default function Home() {
             className="fixed top-16 left-4 z-40 flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-lounge-800/90 hover:bg-lounge-800 active:scale-95 backdrop-blur-md border border-white/10 text-xs font-bold text-slate-200 hover:text-white shadow-xl transition-all"
           >
             <ArrowLeft className="w-4 h-4 text-cyan-400" />
-            <span>Exit to 3D Lounge</span>
+            <span>Exit to 3D City</span>
           </button>
 
-          <GameCanvas />
+          {/* Conditional Game Arena */}
+          {activeGameId === 'wwe-fighters' ? (
+            <WWECombatCanvas />
+          ) : (
+            <GameCanvas />
+          )}
         </div>
       )}
 
@@ -73,7 +85,7 @@ export default function Home() {
       <LeaderboardModal
         isOpen={isLeaderboardOpen}
         onClose={() => setIsLeaderboardOpen(false)}
-        currentGameTitle={viewMode === 'world' ? 'OmniPlay Global Ranks' : '3D Tic-Tac-Toe'}
+        currentGameTitle={getGameTitle()}
       />
     </main>
   );

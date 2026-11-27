@@ -4,7 +4,7 @@ import React, { useEffect, useRef, useState } from 'react';
 import { LoungeWorld, StationData } from '@/games/world/LoungeWorld';
 import { VirtualJoystick } from './VirtualJoystick';
 import { GameId } from '@/lib/types';
-import { Play, Zap, Compass, MapPin, Footprints, ChevronRight } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Shield, Zap } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 interface WorldCanvasProps {
@@ -16,6 +16,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const worldRef = useRef<LoungeWorld | null>(null);
 
   const [nearbyStation, setNearbyStation] = useState<StationData | null>(null);
+  const [isDriving, setIsDriving] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
   useEffect(() => {
@@ -26,10 +27,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     world.onProximityChange = (station) => {
       setNearbyStation(station);
     };
+    world.onDrivingChange = (driving) => {
+      setIsDriving(driving);
+    };
+
     world.init(containerRef.current);
     worldRef.current = world;
 
-    // Listen for 'E' key to interact
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'KeyE') {
         if (world.currentNearbyStation && world.currentNearbyStation.status === 'Playable') {
@@ -46,6 +50,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
       worldRef.current = null;
     };
   }, [onLaunchGame]);
+
+  const handleToggleCar = () => {
+    if (worldRef.current) {
+      worldRef.current.toggleDriveMode();
+    }
+  };
 
   const handleTeleport = (stationId: GameId) => {
     if (worldRef.current) {
@@ -68,11 +78,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         className="w-full h-full min-h-screen cursor-grab active:cursor-grabbing touch-none"
       />
 
-      {/* Proximity Interaction Banner (Appears when close to any station) */}
+      {/* Proximity Interaction Banner (Appears when close to any Game Building) */}
       {nearbyStation && (
         <div className="absolute top-20 left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300">
           <div className="flex flex-col sm:flex-row items-center gap-3 p-4 sm:px-6 sm:py-3.5 rounded-3xl bg-lounge-800/95 backdrop-blur-xl border border-cyan-500/30 shadow-2xl shadow-cyan-500/20 pointer-events-auto">
-            <span className="text-2xl">{nearbyStation.icon}</span>
+            <span className="text-3xl">{nearbyStation.icon}</span>
 
             <div className="text-center sm:text-left">
               <div className="flex items-center justify-center sm:justify-start gap-2">
@@ -88,8 +98,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
                 </span>
               </div>
               <p className="text-xs text-slate-400">
-                {nearbyStation.status === 'Playable'
-                  ? 'Walk up and play this real-world 3D simulation.'
+                {nearbyStation.id === 'wwe-fighters'
+                  ? 'Step inside the wrestling ring for full 3D combat action.'
+                  : nearbyStation.status === 'Playable'
+                  ? 'Walk or drive inside to start playing.'
                   : 'Under construction for subsequent phases.'}
               </p>
             </div>
@@ -100,10 +112,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
                   soundEngine.playPlace('X');
                   onLaunchGame(nearbyStation.id);
                 }}
-                className="flex items-center gap-2 px-5 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-400 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-cyan-500/25 transition-all"
+                className="flex items-center gap-2 px-6 py-2.5 rounded-2xl bg-gradient-to-r from-rose-500 via-amber-400 to-cyan-400 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-rose-500/25 transition-all"
               >
                 <Play className="w-4 h-4 fill-current" />
-                <span>Play Station</span>
+                <span>Enter & Play</span>
                 <span className="hidden sm:inline opacity-60 font-mono text-[10px] bg-black/20 px-1.5 py-0.5 rounded">
                   [E]
                 </span>
@@ -117,38 +129,61 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         </div>
       )}
 
-      {/* Mobile Virtual Joystick (Bottom Left) */}
+      {/* Floating Drive Car Toggle Button */}
+      <div className="absolute top-20 right-4 z-40 pointer-events-auto">
+        <button
+          onClick={handleToggleCar}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
+            isDriving
+              ? 'bg-amber-500/20 text-amber-400 border-amber-500/40'
+              : 'bg-cyan-500/20 text-cyan-400 border-cyan-500/40 hover:bg-cyan-500/30'
+          }`}
+        >
+          <Car className="w-4 h-4" />
+          <span>{isDriving ? 'Exit Car [F]' : 'Drive Car [F]'}</span>
+        </button>
+      </div>
+
+      {/* Mobile Virtual Joystick */}
       {isMobile && (
         <div className="absolute bottom-24 left-6 z-40 pointer-events-auto">
           <VirtualJoystick onMove={handleJoystickMove} />
         </div>
       )}
 
-      {/* Bottom Fast-Travel Station Carousel */}
+      {/* Bottom Navigation Dock */}
       <div className="absolute bottom-5 left-0 right-0 z-30 flex flex-col items-center gap-2 pointer-events-none px-4">
         {/* Desktop Navigation Helper Hint */}
         {!isMobile && (
-          <div className="flex items-center gap-2 px-3 py-1 rounded-full bg-black/40 backdrop-blur-md border border-white/5 text-[11px] text-slate-400">
-            <Footprints className="w-3.5 h-3.5 text-cyan-400" />
-            <span>Use <b>W A S D</b> or Arrow Keys to walk • Drag to look around • Walk near any table</span>
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-black/60 backdrop-blur-md border border-white/10 text-[11px] text-slate-300">
+            {isDriving ? (
+              <>
+                <Car className="w-3.5 h-3.5 text-amber-400" />
+                <span><b>W:</b> Gas • <b>S:</b> Brake/Reverse • <b>A/D:</b> Steer • <b>Space:</b> Drift • <b>F:</b> Exit Car</span>
+              </>
+            ) : (
+              <>
+                <Footprints className="w-3.5 h-3.5 text-cyan-400" />
+                <span><b>W A S D:</b> Walk • <b>Space:</b> Jump • <b>F:</b> Enter Car • <b>E:</b> Play Game at door</span>
+              </>
+            )}
           </div>
         )}
 
         {/* Fast Travel Dock */}
-        <div className="flex items-center gap-2 overflow-x-auto max-w-full p-1.5 rounded-2xl bg-lounge-800/80 backdrop-blur-md border border-white/10 shadow-2xl pointer-events-auto scrollbar-none">
+        <div className="flex items-center gap-2 overflow-x-auto max-w-full p-1.5 rounded-2xl bg-lounge-800/85 backdrop-blur-md border border-white/10 shadow-2xl pointer-events-auto scrollbar-none">
           <div className="flex items-center gap-1.5 px-2.5 text-xs font-bold text-slate-400">
             <Compass className="w-3.5 h-3.5 text-cyan-400" />
-            <span className="hidden sm:inline">Teleport:</span>
+            <span className="hidden sm:inline">Fast Travel:</span>
           </div>
 
           {[
-            { id: 'tictactoe-3d', name: 'Tic-Tac-Toe', icon: '❌⭕', active: true },
-            { id: 'connect4-3d', name: 'Connect 4', icon: '🔴🟡', active: false },
-            { id: 'tower-stacker', name: 'Stacker', icon: '🧱', active: false },
-            { id: 'air-hockey', name: 'Air Hockey', icon: '🏒', active: false },
-            { id: 'pool-8ball', name: '8-Ball Pool', icon: '🎱', active: false },
-            { id: 'bowling', name: 'Bowling', icon: '🎳', active: false },
-            { id: 'mini-golf', name: 'Mini Golf', icon: '⛳', active: false },
+            { id: 'wwe-fighters', name: 'WWE Colosseum', icon: '🥊⚡' },
+            { id: 'tictactoe-3d', name: 'Cyber Arcade', icon: '❌⭕' },
+            { id: 'connect4-3d', name: 'Connect 4', icon: '🔴🟡' },
+            { id: 'chess-3d', name: 'Chess Pavilion', icon: '♟️' },
+            { id: 'bowling', name: 'Bowling Palace', icon: '🎳' },
+            { id: 'pool-8ball', name: 'Billiards Club', icon: '🎱' },
           ].map((item) => (
             <button
               key={item.id}
