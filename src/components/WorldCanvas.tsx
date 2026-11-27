@@ -3,8 +3,9 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LoungeWorld, StationData } from '@/games/world/LoungeWorld';
 import { VirtualJoystick } from './VirtualJoystick';
+import { CityMinimap } from './CityMinimap';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints, Shield, Zap } from 'lucide-react';
+import { Play, Compass, Car, Footprints } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 interface WorldCanvasProps {
@@ -19,6 +20,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const [isDriving, setIsDriving] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
+  // Minimap & World state
+  const [playerPos, setPlayerPos] = useState({ x: 0, z: 14 });
+  const [playerYaw, setPlayerYaw] = useState(0);
+  const [timeOfDay, setTimeOfDay] = useState(14.0);
+  const [isNight, setIsNight] = useState(false);
+  const [speed, setSpeed] = useState(0);
+
   useEffect(() => {
     setIsMobile('ontouchstart' in window || navigator.maxTouchPoints > 0);
 
@@ -30,9 +38,25 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     world.onDrivingChange = (driving) => {
       setIsDriving(driving);
     };
+    world.onTimeChange = (hours, night) => {
+      setTimeOfDay(hours);
+      setIsNight(night);
+    };
 
     world.init(containerRef.current);
     worldRef.current = world;
+
+    // Minimap state ticker (15 times per second for buttery smooth radar)
+    const interval = setInterval(() => {
+      if (worldRef.current) {
+        const pos = worldRef.current.isDriving
+          ? worldRef.current.playerCar.group.position
+          : worldRef.current.playerPosition;
+        setPlayerPos({ x: pos.x, z: pos.z });
+        setPlayerYaw(worldRef.current.yaw);
+        setSpeed(worldRef.current.isDriving ? worldRef.current.playerCar.speed : 0);
+      }
+    }, 66);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.code === 'KeyE') {
@@ -45,6 +69,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      clearInterval(interval);
       window.removeEventListener('keydown', handleKeyDown);
       world.destroy();
       worldRef.current = null;
@@ -54,6 +79,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const handleToggleCar = () => {
     if (worldRef.current) {
       worldRef.current.toggleDriveMode();
+    }
+  };
+
+  const handleToggleDayNight = () => {
+    if (worldRef.current) {
+      worldRef.current.toggleDayNight();
     }
   };
 
@@ -76,6 +107,17 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
       <div
         ref={containerRef}
         className="w-full h-full min-h-screen cursor-grab active:cursor-grabbing touch-none"
+      />
+
+      {/* Circular Radar Minimap, Clock & Speedometer */}
+      <CityMinimap
+        playerPos={playerPos}
+        playerYaw={playerYaw}
+        timeOfDay={timeOfDay}
+        isNight={isNight}
+        isDriving={isDriving}
+        speed={speed}
+        onToggleDayNight={handleToggleDayNight}
       />
 
       {/* Proximity Interaction Banner (Appears when close to any Game Building) */}
@@ -130,7 +172,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
       )}
 
       {/* Floating Drive Car Toggle Button */}
-      <div className="absolute top-20 right-4 z-40 pointer-events-auto">
+      <div className="absolute top-20 left-4 z-40 pointer-events-auto">
         <button
           onClick={handleToggleCar}
           className={`flex items-center gap-2 px-4 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
@@ -164,7 +206,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             ) : (
               <>
                 <Footprints className="w-3.5 h-3.5 text-cyan-400" />
-                <span><b>W A S D:</b> Walk • <b>Space:</b> Jump • <b>F:</b> Enter Car • <b>E:</b> Play Game at door</span>
+                <span><b>W A S D:</b> Walk • <b>Space:</b> Jump • <b>F:</b> Drive Car • <b>T:</b> Toggle Day/Night • <b>E:</b> Enter Building</span>
               </>
             )}
           </div>
