@@ -113,10 +113,13 @@ export class EnvironmentSpawner {
       glbLamp.rotation.y = rotY;
       group.add(glbLamp);
 
-      // Night illumination point light
-      const lampLight = new THREE.PointLight(0x00f0ff, 0.6, 16);
-      lampLight.position.set(x, 4.8, z);
-      group.add(lampLight);
+      // Lightweight glowing emissive neon bulb (zero lighting shader cost!)
+      const bulb = new THREE.Mesh(
+        new THREE.SphereGeometry(0.2, 8, 8),
+        new THREE.MeshBasicMaterial({ color: 0x00f0ff })
+      );
+      bulb.position.set(x, 4.6, z);
+      group.add(bulb);
     } else {
       const pole = new THREE.Mesh(
         new THREE.CylinderGeometry(0.08, 0.1, 4.8, 8),

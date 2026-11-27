@@ -24,10 +24,14 @@ export class ChunkManager {
 
   public activeChunks: Map<string, RoadChunk2D> = new Map();
   public chunkSize = 80.0;
-  public activeRadius = 3; // 3 chunks radius in both X and Z (7x7 grid = 49 chunks = 560m x 560m)
+  // High-performance focused active radius (3x3 grid = 9 chunks + velocity lookahead = ~12 chunks max)
+  public activeRadius = 1;
 
   // Time-sliced chunk generation queue (spawns 1 chunk per frame max to prevent frame drops)
   private chunkQueue: { cx: number; cz: number }[] = [];
+  private queuedSet: Set<string> = new Set();
+  private lastCx: number | null = null;
+  private lastCz: number | null = null;
 
   // Reusable Ground & Sidewalk Base Geometry
   private groundMaterial: THREE.MeshStandardMaterial;
@@ -78,9 +82,18 @@ export class ChunkManager {
     const currentCx = Math.floor(playerX / this.chunkSize);
     const currentCz = Math.floor(playerZ / this.chunkSize);
 
+    // Only recalculate chunk boundaries when player actually crosses a chunk cell or if queue is empty
+    const chunkChanged = currentCx !== this.lastCx || currentCz !== this.lastCz;
+    if (!chunkChanged && this.chunkQueue.length === 0) {
+      return;
+    }
+
+    this.lastCx = currentCx;
+    this.lastCz = currentCz;
+
     // Predictive lookahead in velocity directions
-    const lookaheadX = speedX > 8 ? 1 : speedX < -8 ? -1 : 0;
-    const lookaheadZ = speedZ > 8 ? 1 : speedZ < -8 ? -1 : 0;
+    const lookaheadX = speedX > 6 ? 1 : speedX < -6 ? -1 : 0;
+    const lookaheadZ = speedZ > 6 ? 1 : speedZ < -6 ? -1 : 0;
 
     const minCx = currentCx - this.activeRadius;
     const maxCx = currentCx + this.activeRadius + lookaheadX;
@@ -98,23 +111,20 @@ export class ChunkManager {
         this.collisionSystem.unregisterChunkColliders(key);
         this.scene.remove(chunk.group);
         this.activeChunks.delete(key);
+        this.queuedSet.delete(key);
       }
     }
 
     // 2. Queue missing chunks in expanding concentric rings around player
-    for (let r = 0; r <= this.activeRadius; r++) {
-      for (let cx = currentCx - r; cx <= currentCx + r; cx++) {
-        for (let cz = currentCz - r; cz <= currentCz + r; cz++) {
-          const key = `${cx},${cz}`;
-          if (!this.activeChunks.has(key) && !this.chunkQueue.some((q) => q.cx === cx && q.cz === cz)) {
-            this.chunkQueue.push({ cx, cz });
-          }
+    for (let cx = minCx; cx <= maxCx; cx++) {
+      for (let cz = minCz; cz <= maxCz; cz++) {
+        const key = `${cx},${cz}`;
+        if (!this.activeChunks.has(key) && !this.queuedSet.has(key)) {
+          this.queuedSet.add(key);
+          this.chunkQueue.push({ cx, cz });
         }
       }
     }
-
-    // Process chunk queue
-    this.processChunkQueue();
   }
 
   /**
@@ -125,6 +135,7 @@ export class ChunkManager {
 
     const { cx, cz } = this.chunkQueue.shift()!;
     const key = `${cx},${cz}`;
+    this.queuedSet.delete(key);
 
     if (!this.activeChunks.has(key)) {
       const chunk = this.createChunk(cx, cz);

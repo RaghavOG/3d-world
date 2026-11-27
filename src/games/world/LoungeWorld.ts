@@ -188,7 +188,7 @@ export class LoungeWorld {
       alpha: true,
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 2.0));
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
     this.renderer.shadowMap.enabled = true;
     this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
 
@@ -246,11 +246,12 @@ export class LoungeWorld {
 
     this.sunLight = new THREE.DirectionalLight(0xfffbeb, 1.6);
     this.sunLight.castShadow = true;
-    this.sunLight.shadow.mapSize.width = 2048;
-    this.sunLight.shadow.mapSize.height = 2048;
+    this.sunLight.shadow.mapSize.width = 1024;
+    this.sunLight.shadow.mapSize.height = 1024;
+    this.sunLight.shadow.bias = -0.0005;
     this.sunLight.shadow.camera.near = 1;
-    this.sunLight.shadow.camera.far = 400;
-    const d = 65;
+    this.sunLight.shadow.camera.far = 300;
+    const d = 55;
     this.sunLight.shadow.camera.left = -d;
     this.sunLight.shadow.camera.right = d;
     this.sunLight.shadow.camera.top = d;
@@ -293,8 +294,8 @@ export class LoungeWorld {
     endlessFloor.receiveShadow = true;
     this.scene.add(endlessFloor);
 
-    // Smooth linear atmospheric fog: chunks at 260m-480m smoothly dissolve into horizon sky
-    this.scene.fog = new THREE.Fog(0x38bdf8, 260, 480);
+    // Smooth linear atmospheric fog matching the 240m active grid: chunks smoothly dissolve into sky
+    this.scene.fog = new THREE.Fog(0x38bdf8, 120, 240);
   }
 
   private buildVoxelClouds() {
@@ -368,8 +369,8 @@ export class LoungeWorld {
       if (this.scene.fog) {
         this.scene.fog.color.set(0x060913);
         const f = this.scene.fog as THREE.Fog;
-        f.near = 240;
-        f.far = 460;
+        f.near = 100;
+        f.far = 210;
       }
       this.ambientLight.color.set(0x1e293b);
       this.ambientLight.intensity = 0.65;
@@ -384,8 +385,8 @@ export class LoungeWorld {
       if (this.scene.fog) {
         this.scene.fog.color.set(0xc2410c);
         const f = this.scene.fog as THREE.Fog;
-        f.near = 250;
-        f.far = 480;
+        f.near = 110;
+        f.far = 220;
       }
       this.ambientLight.color.set(0xfb923c);
       this.ambientLight.intensity = 1.1;
@@ -397,8 +398,8 @@ export class LoungeWorld {
       if (this.scene.fog) {
         this.scene.fog.color.set(0x7dd3fc);
         const f = this.scene.fog as THREE.Fog;
-        f.near = 270;
-        f.far = 500;
+        f.near = 120;
+        f.far = 240;
       }
       this.ambientLight.color.set(0xffffff);
       this.ambientLight.intensity = 1.4;

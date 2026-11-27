@@ -57,11 +57,18 @@ export class AssetLoader {
         (gltf) => {
           const model = gltf.scene;
 
+          const isShadowCaster =
+            key.startsWith('building') ||
+            key.startsWith('sedan') ||
+            key.startsWith('suv') ||
+            key.startsWith('police') ||
+            key.startsWith('race');
+
           // Configure shadows and PBR materials
           model.traverse((child) => {
             if ((child as THREE.Mesh).isMesh) {
               const mesh = child as THREE.Mesh;
-              mesh.castShadow = true;
+              mesh.castShadow = isShadowCaster;
               mesh.receiveShadow = true;
 
               if (mesh.material) {
