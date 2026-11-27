@@ -22,12 +22,15 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   speed,
   onToggleDayNight,
 }) => {
-  // Format hour into 12-hour AM/PM
+  // Format hour into 12-hour AM/PM with IST (Indian Standard Time)
   const hourInt = Math.floor(timeOfDay);
   const minutes = Math.floor((timeOfDay - hourInt) * 60);
   const period = hourInt >= 12 ? 'PM' : 'AM';
   const displayHour = hourInt % 12 === 0 ? 12 : hourInt % 12;
   const timeString = `${displayHour}:${minutes < 10 ? '0' : ''}${minutes} ${period}`;
+
+  const isSunset = timeOfDay >= 17.2 && timeOfDay <= 19.3;
+  const timePhaseLabel = isSunset ? 'Sunset (IST)' : isNight ? 'Night (IST)' : 'Daylight (IST)';
 
   // Minimap coordinate mapping (-35 to +35 in world space maps to 0 to 120 px)
   const mapSize = 120;
@@ -65,8 +68,8 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
           {isNight ? <Moon className="w-4 h-4" /> : <Sun className="w-4 h-4" />}
         </button>
         <div className="flex flex-col">
-          <span className="text-[10px] text-slate-400 font-bold uppercase tracking-wider">
-            {isNight ? 'Night' : 'Daylight'}
+          <span className="text-[10px] text-amber-400 font-bold uppercase tracking-wider">
+            {timePhaseLabel}
           </span>
           <span className="text-xs font-mono font-bold text-white tracking-wide">
             {timeString}

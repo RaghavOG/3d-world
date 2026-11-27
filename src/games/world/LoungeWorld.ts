@@ -32,10 +32,7 @@ export class LoungeWorld {
   // Infinite Chunk Streamer
   public chunkManager!: ChunkManager;
 
-  // Day / Night Cycle (Slowed down for peaceful cinematic experience)
-  public timeOfDay = 14.0;
-  public daySpeed = 0.025; // 1 real minute = ~1 in-game hour
-  public autoCycle = true;
+  // Day / Night Cycle (Synchronized to live Indian Standard Time)
   private sunLight!: THREE.DirectionalLight;
   private ambientLight!: THREE.AmbientLight;
   private hemisphereLight!: THREE.HemisphereLight;
@@ -338,25 +335,46 @@ export class LoungeWorld {
     createCloud(50, 50, 30);
   }
 
+  // Real-world Indian Standard Time (IST, UTC+5:30) synchronization
+  public isManualTimeOverride = false;
+  public timeOfDay = 17.6; // Initialized to real-world IST
+
+  public getISTTimeOfDay(): number {
+    const now = new Date();
+    const utc = now.getTime() + now.getTimezoneOffset() * 60000;
+    const ist = new Date(utc + 3600000 * 5.5);
+    return ist.getHours() + ist.getMinutes() / 60 + ist.getSeconds() / 3600;
+  }
+
   public setTimeOfDay(hour: number) {
+    this.isManualTimeOverride = true;
     this.timeOfDay = (hour + 24) % 24;
-    this.updateDayNightCycle(0);
+    this.applyDayNightLighting();
   }
 
   public toggleDayNight() {
-    if (this.timeOfDay >= 6 && this.timeOfDay < 18) {
-      this.setTimeOfDay(21);
+    if (this.isManualTimeOverride) {
+      // Re-sync directly back to real-world IST time
+      this.isManualTimeOverride = false;
+      this.timeOfDay = this.getISTTimeOfDay();
     } else {
-      this.setTimeOfDay(12);
+      // Temporary preview toggle
+      this.isManualTimeOverride = true;
+      const istHour = this.getISTTimeOfDay();
+      this.timeOfDay = istHour >= 6 && istHour < 18 ? 22 : 12;
     }
     soundEngine.playPlace('O');
+    this.applyDayNightLighting();
   }
 
   private updateDayNightCycle(delta: number) {
-    if (this.autoCycle && delta > 0) {
-      this.timeOfDay = (this.timeOfDay + delta * this.daySpeed) % 24;
+    if (!this.isManualTimeOverride) {
+      this.timeOfDay = this.getISTTimeOfDay();
     }
+    this.applyDayNightLighting();
+  }
 
+  private applyDayNightLighting() {
     const currentZ = this.isDriving ? this.playerCar.group.position.z : this.playerPosition.z;
 
     const angle = ((this.timeOfDay - 6) / 24) * Math.PI * 2;
@@ -371,9 +389,9 @@ export class LoungeWorld {
 
     this.moonMesh.position.set(-sunX, -sunY, currentZ - 25);
 
-    const isNight = this.timeOfDay < 5.5 || this.timeOfDay > 19.0;
-    const isSunset = this.timeOfDay >= 17.5 && this.timeOfDay <= 19.5;
-    const isSunrise = this.timeOfDay >= 5.0 && this.timeOfDay <= 7.0;
+    const isNight = this.timeOfDay < 5.5 || this.timeOfDay > 19.3;
+    const isSunset = this.timeOfDay >= 17.2 && this.timeOfDay <= 19.3;
+    const isSunrise = this.timeOfDay >= 5.2 && this.timeOfDay <= 6.8;
 
     if (isNight) {
       this.scene.background = new THREE.Color(0x0a1122);
