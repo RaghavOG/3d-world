@@ -49,6 +49,7 @@ export class WWEFighter3D extends BaseGameEngine {
   }
 
   protected setupGame() {
+    this.setCameraTarget(0, 1.4, 0);
     this.buildWrestlingRing();
     this.spawnFighters();
     this.setupCombatKeys();
@@ -419,8 +420,8 @@ export class WWEFighter3D extends BaseGameEngine {
     this.p1ActionText = 'Ready';
     this.p2ActionText = 'Ready';
 
-    this.p1Avatar.group.position.set(-2, 0.8, 0);
-    this.p2Avatar.group.position.set(2, 0.8, 0);
+    this.p1Avatar.group.position.set(-1.5, 0.8, 0);
+    this.p2Avatar.group.position.set(1.5, 0.8, 0);
 
     soundEngine.playRingBell();
     this.notifyStatus();
