@@ -5,98 +5,140 @@ export class VoxelVehicle {
   public chassis: THREE.Mesh;
   public wheels: THREE.Mesh[] = [];
   public frontWheelsGroup: THREE.Group[] = [];
-  public headlights: THREE.SpotLight[] = [];
+  public leftHeadlightSpot!: THREE.SpotLight;
+  public rightHeadlightSpot!: THREE.SpotLight;
 
-  // Vehicle Physics State
+  // Physics tuning
   public speed = 0;
-  public maxSpeed = 26.0;
-  public reverseMaxSpeed = -9.0;
-  public acceleration = 18.0;
-  public brakeForce = 32.0;
-  public friction = 4.5;
+  public maxSpeed = 28.0;
+  public reverseMaxSpeed = -10.0;
+  public acceleration = 24.0;
+  public brakeForce = 36.0;
+  public friction = 5.0;
   public steerAngle = 0;
-  public maxSteerAngle = 0.55; // Radians
-  public steerSpeed = 3.5;
+  public maxSteerAngle = 0.6;
+  public steerSpeed = 6.0;
 
   constructor(color: number = 0x00f0ff) {
     this.group = new THREE.Group();
 
-    // 1. Lower Chassis
-    const chassisGeo = new THREE.BoxGeometry(2.1, 0.45, 4.4);
+    // 1. Sleek Sportscar Body
     const bodyMat = new THREE.MeshStandardMaterial({
       color,
       roughness: 0.2,
       metalness: 0.85,
     });
+    const darkAccentMat = new THREE.MeshStandardMaterial({
+      color: 0x0f172a,
+      roughness: 0.3,
+      metalness: 0.7,
+    });
+
+    // Lower Chassis (2.2 x 0.45 x 4.6)
+    const chassisGeo = new THREE.BoxGeometry(2.2, 0.45, 4.6);
     this.chassis = new THREE.Mesh(chassisGeo, bodyMat);
     this.chassis.position.y = 0.55;
     this.chassis.castShadow = true;
     this.chassis.receiveShadow = true;
     this.group.add(this.chassis);
 
-    // 2. Cabin & Windshield
-    const cabinGeo = new THREE.BoxGeometry(1.7, 0.45, 2.2);
-    const cabin = new THREE.Mesh(cabinGeo, bodyMat);
-    cabin.position.set(0, 0.95, -0.2);
-    cabin.castShadow = true;
-    this.group.add(cabin);
+    // Aerodynamic Hood
+    const hood = new THREE.Mesh(new THREE.BoxGeometry(2.0, 0.18, 1.8), bodyMat);
+    hood.position.set(0, 0.76, 1.1);
+    this.group.add(hood);
 
-    // Glass windshield
+    // Open Top Cockpit (Recessed interior so avatar sits inside cleanly)
+    const interiorMat = new THREE.MeshStandardMaterial({ color: 0x1e293b, roughness: 0.8 });
+    const cockpitFloor = new THREE.Mesh(new THREE.BoxGeometry(1.6, 0.1, 1.8), interiorMat);
+    cockpitFloor.position.set(0, 0.6, -0.4);
+    this.group.add(cockpitFloor);
+
+    // Windshield frame & tinted glass
     const glassMat = new THREE.MeshStandardMaterial({
-      color: 0x0f172a,
+      color: 0x00f0ff,
       roughness: 0.1,
       metalness: 0.9,
+      transparent: true,
+      opacity: 0.45,
     });
-    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.68, 0.4, 0.8), glassMat);
-    windshield.position.set(0, 0.95, 0.85);
+    const windshield = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.55, 0.1), glassMat);
+    windshield.position.set(0, 1.05, 0.45);
+    windshield.rotation.x = -0.35;
     this.group.add(windshield);
 
-    // Rear Spoiler
-    const spoilerWing = new THREE.Mesh(
-      new THREE.BoxGeometry(2.0, 0.08, 0.4),
-      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4 })
-    );
-    spoilerWing.position.set(0, 1.25, -2.0);
-    this.group.add(spoilerWing);
+    // Cyber Rear Spoiler
+    const spoilerStrut1 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.1), darkAccentMat);
+    spoilerStrut1.position.set(-0.7, 1.0, -2.1);
+    const spoilerStrut2 = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.4, 0.1), darkAccentMat);
+    spoilerStrut2.position.set(0.7, 1.0, -2.1);
 
-    // 3. Headlights & Taillights
+    const spoilerWing = new THREE.Mesh(new THREE.BoxGeometry(2.1, 0.08, 0.45), darkAccentMat);
+    spoilerWing.position.set(0, 1.25, -2.1);
+    this.group.add(spoilerStrut1, spoilerStrut2, spoilerWing);
+
+    // Dual Exhaust Pipes
+    const exhaustMat = new THREE.MeshStandardMaterial({ color: 0x64748b, metalness: 0.9 });
+    const pipe1 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 12), exhaustMat);
+    pipe1.rotation.x = Math.PI / 2;
+    pipe1.position.set(-0.5, 0.4, -2.35);
+
+    const pipe2 = new THREE.Mesh(new THREE.CylinderGeometry(0.08, 0.08, 0.3, 12), exhaustMat);
+    pipe2.rotation.x = Math.PI / 2;
+    pipe2.position.set(0.5, 0.4, -2.35);
+    this.group.add(pipe1, pipe2);
+
+    // Headlight Meshes & Real Three.js Spotlights casting light on the road ahead!
     const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
+    const leftHead = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.05), headMat);
+    leftHead.position.set(-0.75, 0.65, 2.31);
+
+    const rightHead = new THREE.Mesh(new THREE.BoxGeometry(0.4, 0.18, 0.05), headMat);
+    rightHead.position.set(0.75, 0.65, 2.31);
+    this.group.add(leftHead, rightHead);
+
+    // Spotlight Beams
+    this.leftHeadlightSpot = new THREE.SpotLight(0xffffff, 4, 35, Math.PI / 6, 0.4);
+    this.leftHeadlightSpot.position.set(-0.75, 0.7, 2.4);
+    const leftTarget = new THREE.Object3D();
+    leftTarget.position.set(-0.75, 0, 18);
+    this.group.add(this.leftHeadlightSpot, leftTarget);
+    this.leftHeadlightSpot.target = leftTarget;
+
+    this.rightHeadlightSpot = new THREE.SpotLight(0xffffff, 4, 35, Math.PI / 6, 0.4);
+    this.rightHeadlightSpot.position.set(0.75, 0.7, 2.4);
+    const rightTarget = new THREE.Object3D();
+    rightTarget.position.set(0.75, 0, 18);
+    this.group.add(this.rightHeadlightSpot, rightTarget);
+    this.rightHeadlightSpot.target = rightTarget;
+
+    // Glowing Neon Taillights
     const tailMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
+    const tailBar = new THREE.Mesh(new THREE.BoxGeometry(1.8, 0.12, 0.05), tailMat);
+    tailBar.position.set(0, 0.65, -2.31);
+    this.group.add(tailBar);
 
-    const createLight = (x: number, z: number, mat: THREE.Material) => {
-      const mesh = new THREE.Mesh(new THREE.BoxGeometry(0.35, 0.15, 0.05), mat);
-      mesh.position.set(x, 0.6, z);
-      this.group.add(mesh);
-    };
-
-    createLight(-0.7, 2.21, headMat);
-    createLight(0.7, 2.21, headMat);
-    createLight(-0.7, -2.21, tailMat);
-    createLight(0.7, -2.21, tailMat);
-
-    // 4. Wheels with Hubcaps
-    const wheelGeo = new THREE.CylinderGeometry(0.42, 0.42, 0.35, 20);
-    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.9 });
+    // Wheels with Hubcaps
+    const wheelGeo = new THREE.CylinderGeometry(0.44, 0.44, 0.38, 20);
+    const wheelMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.9 });
     const hubMat = new THREE.MeshStandardMaterial({ color: 0xe2e8f0, metalness: 0.9 });
 
     const wheelOffsets = [
-      { x: -1.05, z: 1.4, isFront: true },
-      { x: 1.05, z: 1.4, isFront: true },
-      { x: -1.05, z: -1.4, isFront: false },
-      { x: 1.05, z: -1.4, isFront: false },
+      { x: -1.1, z: 1.45, isFront: true },
+      { x: 1.1, z: 1.45, isFront: true },
+      { x: -1.1, z: -1.45, isFront: false },
+      { x: 1.1, z: -1.45, isFront: false },
     ];
 
     wheelOffsets.forEach((pos) => {
       const wheelMount = new THREE.Group();
-      wheelMount.position.set(pos.x, 0.42, pos.z);
+      wheelMount.position.set(pos.x, 0.44, pos.z);
 
       const wheelMesh = new THREE.Mesh(wheelGeo, wheelMat);
       wheelMesh.rotation.z = Math.PI / 2;
       wheelMesh.castShadow = true;
       wheelMount.add(wheelMesh);
 
-      // Hubcap
-      const hubMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.2, 0.2, 0.36, 12), hubMat);
+      const hubMesh = new THREE.Mesh(new THREE.CylinderGeometry(0.22, 0.22, 0.39, 12), hubMat);
       hubMesh.rotation.z = Math.PI / 2;
       wheelMount.add(hubMesh);
 
@@ -109,20 +151,15 @@ export class VoxelVehicle {
     });
   }
 
-  public update(
-    delta: number,
-    throttle: number, // 1 for forward, -1 for reverse, 0 for coast
-    steer: number,    // -1 left, 1 right, 0 straight
-    handbrake: boolean
-  ) {
-    // 1. Acceleration / Braking
+  public update(delta: number, throttle: number, steer: number, handbrake: boolean) {
+    // 1. Throttle / Acceleration / Braking
     if (throttle > 0) {
       this.speed = Math.min(this.maxSpeed, this.speed + this.acceleration * delta);
     } else if (throttle < 0) {
       if (this.speed > 0) {
         this.speed = Math.max(0, this.speed - this.brakeForce * delta);
       } else {
-        this.speed = Math.max(this.reverseMaxSpeed, this.speed - this.acceleration * 0.7 * delta);
+        this.speed = Math.max(this.reverseMaxSpeed, this.speed - this.acceleration * 0.8 * delta);
       }
     } else {
       // Natural rolling friction
@@ -134,10 +171,10 @@ export class VoxelVehicle {
     }
 
     if (handbrake) {
-      this.speed *= Math.max(0, 1 - 6.0 * delta);
+      this.speed *= Math.max(0, 1 - 7.0 * delta);
     }
 
-    // 2. Steering with auto-recentering
+    // 2. Smooth Steering
     if (steer !== 0) {
       this.steerAngle = THREE.MathUtils.lerp(
         this.steerAngle,
@@ -145,7 +182,7 @@ export class VoxelVehicle {
         delta * this.steerSpeed
       );
     } else {
-      this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, 0, delta * 6.0);
+      this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, 0, delta * 8.0);
     }
 
     // Turn front wheels visually
@@ -153,13 +190,11 @@ export class VoxelVehicle {
       fg.rotation.y = this.steerAngle;
     });
 
-    // 3. Movement and Car Rotation
+    // 3. Move along orientation vector
     if (Math.abs(this.speed) > 0.1) {
-      // Rotate vehicle heading when moving
-      const turnRate = (this.speed / this.maxSpeed) * this.steerAngle * 1.8;
+      const turnRate = (this.speed / this.maxSpeed) * this.steerAngle * 2.2;
       this.group.rotation.y += turnRate * delta;
 
-      // Move along forward vector
       const forward = new THREE.Vector3(0, 0, 1).applyAxisAngle(
         THREE.Object3D.DEFAULT_UP,
         this.group.rotation.y
@@ -167,14 +202,14 @@ export class VoxelVehicle {
       this.group.position.addScaledVector(forward, this.speed * delta);
 
       // Rotate wheel meshes
-      const wheelCircumference = Math.PI * 0.84;
+      const wheelCircumference = Math.PI * 0.88;
       const wheelRot = (this.speed * delta / wheelCircumference) * Math.PI * 2;
       this.wheels.forEach((w) => {
         w.rotation.x += wheelRot;
       });
 
       // Subtle chassis roll during turns
-      this.chassis.rotation.z = -this.steerAngle * (this.speed / this.maxSpeed) * 0.12;
+      this.chassis.rotation.z = -this.steerAngle * (this.speed / this.maxSpeed) * 0.14;
     } else {
       this.chassis.rotation.z = 0;
     }

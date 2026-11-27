@@ -5,7 +5,7 @@ import { LoungeWorld, StationData } from '@/games/world/LoungeWorld';
 import { VirtualJoystick } from './VirtualJoystick';
 import { CityMinimap } from './CityMinimap';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Sparkles } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 interface WorldCanvasProps {
@@ -18,6 +18,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
 
   const [nearbyStation, setNearbyStation] = useState<StationData | null>(null);
   const [isDriving, setIsDriving] = useState(false);
+  const [isNearCar, setIsNearCar] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
 
   // Minimap & World state
@@ -38,6 +39,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     world.onDrivingChange = (driving) => {
       setIsDriving(driving);
     };
+    world.onCarProximityChange = (near) => {
+      setIsNearCar(near);
+    };
     world.onTimeChange = (hours, night) => {
       setTimeOfDay(hours);
       setIsNight(night);
@@ -46,7 +50,6 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     world.init(containerRef.current);
     worldRef.current = world;
 
-    // Minimap state ticker (15 times per second for buttery smooth radar)
     const interval = setInterval(() => {
       if (worldRef.current) {
         const pos = worldRef.current.isDriving
@@ -120,7 +123,21 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         onToggleDayNight={handleToggleDayNight}
       />
 
-      {/* Proximity Interaction Banner (Appears when close to any Game Building) */}
+      {/* Car Driving Prompt (Appears when near the sports car on foot) */}
+      {isNearCar && !isDriving && (
+        <div className="absolute top-20 left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-200">
+          <button
+            onClick={handleToggleCar}
+            className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-black font-black text-sm uppercase tracking-wider shadow-2xl shadow-cyan-500/30 pointer-events-auto hover:brightness-110 active:scale-95 transition-all"
+          >
+            <Car className="w-5 h-5 fill-current" />
+            <span>Enter & Drive Sports Car</span>
+            <span className="font-mono text-xs bg-black/20 px-2 py-0.5 rounded">[F]</span>
+          </button>
+        </div>
+      )}
+
+      {/* Building Proximity Banner (Appears when close to any Game Building) */}
       {nearbyStation && (
         <div className="absolute top-20 left-0 right-0 z-40 flex justify-center p-4 pointer-events-none animate-in fade-in slide-in-from-top-4 duration-300">
           <div className="flex flex-col sm:flex-row items-center gap-3 p-4 sm:px-6 sm:py-3.5 rounded-3xl bg-lounge-800/95 backdrop-blur-xl border border-cyan-500/30 shadow-2xl shadow-cyan-500/20 pointer-events-auto">
@@ -171,7 +188,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         </div>
       )}
 
-      {/* Floating Drive Car Toggle Button */}
+      {/* Quick Drive Car Toggle Button */}
       <div className="absolute top-20 left-4 z-40 pointer-events-auto">
         <button
           onClick={handleToggleCar}
@@ -206,7 +223,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             ) : (
               <>
                 <Footprints className="w-3.5 h-3.5 text-cyan-400" />
-                <span><b>W A S D:</b> Walk • <b>Space:</b> Jump • <b>F:</b> Drive Car • <b>T:</b> Toggle Day/Night • <b>E:</b> Enter Building</span>
+                <span><b>W A S D:</b> Walk (pass freely between trees) • <b>Space:</b> Jump • <b>F:</b> Drive Car • <b>T:</b> Toggle Day/Night</span>
               </>
             )}
           </div>
