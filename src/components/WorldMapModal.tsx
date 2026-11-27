@@ -46,6 +46,22 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   );
   const [activeCategory, setActiveCategory] = useState<string>('All');
 
+  // Close map modal on Escape or KeyM
+  React.useEffect(() => {
+    if (!isOpen) return;
+
+    const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.code === 'Escape' || e.code === 'KeyM') {
+        e.preventDefault();
+        e.stopPropagation();
+        onClose();
+      }
+    };
+
+    window.addEventListener('keydown', handleKeyDown);
+    return () => window.removeEventListener('keydown', handleKeyDown);
+  }, [isOpen, onClose]);
+
   if (!isOpen) return null;
 
   // Format hour into 12-hour AM/PM with IST
@@ -63,10 +79,16 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     return st.category.toLowerCase().includes(activeCategory.toLowerCase());
   });
 
-  // Map Coordinate Normalization (World space -60m to +60m mapped to 0% to 100%)
-  const worldRange = 110; // 110 meters across
-  const toMapPercentX = (worldX: number) => ((worldX + worldRange / 2) / worldRange) * 100;
-  const toMapPercentZ = (worldZ: number) => ((worldZ + worldRange / 2) / worldRange) * 100;
+  // Map Coordinate Normalization (World space -80m to +80m mapped to 0% to 100%)
+  const worldRange = 160; // 160 meters across
+  const toMapPercentX = (worldX: number) => {
+    const raw = ((worldX + worldRange / 2) / worldRange) * 100;
+    return Math.max(6, Math.min(94, raw));
+  };
+  const toMapPercentZ = (worldZ: number) => {
+    const raw = ((worldZ + worldRange / 2) / worldRange) * 100;
+    return Math.max(6, Math.min(94, raw));
+  };
 
   const playerMapX = toMapPercentX(playerPos.x);
   const playerMapY = toMapPercentZ(playerPos.z);
@@ -91,8 +113,14 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl animate-in fade-in duration-200 select-none">
-      <div className="relative w-full max-w-6xl h-[92vh] max-h-[820px] rounded-3xl bg-lounge-900/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden text-slate-100">
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl animate-in fade-in duration-200 select-none cursor-pointer"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-6xl h-[92vh] max-h-[820px] rounded-3xl bg-lounge-900/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden text-slate-100 cursor-default"
+      >
         {/* Top Header Bar */}
         <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-lounge-800/80">
           <div className="flex items-center gap-3">
@@ -232,7 +260,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 style={{
                   left: `${playerMapX}%`,
                   top: `${playerMapY}%`,
-                  transform: `translate(-50%, -50%) rotate(${playerYaw}rad)`,
+                  transform: `translate(-50%, -50%) rotate(${-playerYaw}rad)`,
                 }}
                 className="absolute z-40 flex items-center justify-center transition-all duration-75 pointer-events-none"
               >

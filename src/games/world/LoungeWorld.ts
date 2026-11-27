@@ -361,9 +361,9 @@ export class LoungeWorld {
     createCloud(50, 50, 30);
   }
 
-  // Real-world Indian Standard Time (IST, UTC+5:30) synchronization
-  public isManualTimeOverride = false;
-  public timeOfDay = 17.6; // Initialized to real-world IST
+  // Celestial Day / Night Cycle (Defaults to Bright Sunny 2:30 PM Daylight)
+  public isManualTimeOverride = true;
+  public timeOfDay = 14.5; // Default sunny afternoon
 
   public getISTTimeOfDay(): number {
     const now = new Date();
@@ -379,21 +379,22 @@ export class LoungeWorld {
   }
 
   public toggleDayNight() {
-    if (this.isManualTimeOverride) {
-      // Re-sync directly back to real-world IST time
-      this.isManualTimeOverride = false;
-      this.timeOfDay = this.getISTTimeOfDay();
+    this.isManualTimeOverride = true;
+    if (this.timeOfDay >= 13 && this.timeOfDay < 17) {
+      // Switch from Sunny Day to Golden Sunset
+      this.timeOfDay = 18.25;
+    } else if (this.timeOfDay >= 17 && this.timeOfDay < 21) {
+      // Switch from Sunset to Cyber Night
+      this.timeOfDay = 22.0;
     } else {
-      // Temporary preview toggle
-      this.isManualTimeOverride = true;
-      const istHour = this.getISTTimeOfDay();
-      this.timeOfDay = istHour >= 6 && istHour < 18 ? 22 : 12;
+      // Switch back to Bright Sunny Daylight!
+      this.timeOfDay = 14.5;
     }
     soundEngine.playPlace('O');
     this.applyDayNightLighting();
   }
 
-  private updateDayNightCycle(delta: number) {
+  private updateDayNightCycle(_delta: number) {
     if (!this.isManualTimeOverride) {
       this.timeOfDay = this.getISTTimeOfDay();
     }
@@ -463,18 +464,18 @@ export class LoungeWorld {
       if (this.scene.fog) {
         this.scene.fog.color.set(0x7dd3fc);
         const f = this.scene.fog as THREE.Fog;
-        f.near = 120;
-        f.far = 240;
+        f.near = 160;
+        f.far = 380;
       }
       this.ambientLight.color.set(0xffffff);
-      this.ambientLight.intensity = 0.5;
+      this.ambientLight.intensity = 0.95;
       if (this.hemisphereLight) {
         this.hemisphereLight.color.set(0x7dd3fc);
         this.hemisphereLight.groundColor.set(0x334155);
-        this.hemisphereLight.intensity = 1.1;
+        this.hemisphereLight.intensity = 1.35;
       }
       this.sunLight.color.set(0xfffbeb);
-      this.sunLight.intensity = 1.9;
+      this.sunLight.intensity = 2.4;
       this.starField.visible = false;
 
       this.playerCar.leftHeadlightSpot.intensity = 0.5;

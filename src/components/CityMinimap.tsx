@@ -32,16 +32,16 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   const timeString = `${displayHour}:${minutes < 10 ? '0' : ''}${minutes} ${period}`;
 
   const isSunset = timeOfDay >= 17.2 && timeOfDay <= 19.3;
-  const timePhaseLabel = isSunset ? 'Sunset (IST)' : isNight ? 'Night (IST)' : 'Daylight (IST)';
+  const timePhaseLabel = isSunset ? 'Sunset' : isNight ? 'Night' : 'Daylight';
 
-  // Minimap coordinate mapping (-35 to +35 in world space maps to 0 to 120 px)
+  // Minimap coordinate mapping (-45 to +45 in world space maps to 0 to 120 px)
   const mapSize = 120;
-  const scale = mapSize / 70; // 70 meters across
+  const scale = mapSize / 90; // 90 meters across
   const mapCenterX = mapSize / 2;
   const mapCenterY = mapSize / 2;
 
-  const playerMapX = mapCenterX + playerPos.x * scale;
-  const playerMapY = mapCenterY + playerPos.z * scale;
+  const playerMapX = Math.max(8, Math.min(mapSize - 8, mapCenterX + playerPos.x * scale));
+  const playerMapY = Math.max(8, Math.min(mapSize - 8, mapCenterY + playerPos.z * scale));
 
   const buildings = [
     { x: 0, z: -26, icon: '🥊', color: '#f43f5e' }, // WWE

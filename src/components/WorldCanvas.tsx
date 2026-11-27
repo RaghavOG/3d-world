@@ -83,6 +83,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
         setIsMapOpen((prev) => !prev);
         soundEngine.playPlace('O');
       }
+      if (e.code === 'Escape') {
+        setIsMapOpen(false);
+      }
       if (e.code === 'KeyU') {
         const muted = soundEngine.toggleCarMute();
         setIsCarMuted(muted);
