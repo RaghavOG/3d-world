@@ -6,6 +6,7 @@ export class CollisionSystem {
   private physics: PhysicsWorld;
   private chunkColliders: Map<string, RAPIER.RigidBody[]> = new Map();
   private permanentColliders: RAPIER.RigidBody[] = [];
+  private stationBodies: Map<string, RAPIER.RigidBody> = new Map();
 
   private constructor() {
     this.physics = PhysicsWorld.getInstance();
@@ -25,28 +26,23 @@ export class CollisionSystem {
     if (!this.physics.isReady) return;
 
     // 1. Static Ground Plane at Y = 0
-    const groundBody = this.physics.createStaticBox(0, -0.5, 0, 1600, 1.0, 1600);
+    const groundBody = this.physics.createStaticBox(0, -0.5, 0, 40000, 1.0, 40000);
     this.permanentColliders.push(groundBody);
 
-    // 2. WWE WrestleColosseum arena static cylinder/box barrier at (0, 2.25, -28)
-    const wweArena = this.physics.createStaticCylinder(0, 2.25, -28, 10.5, 4.5);
-    this.permanentColliders.push(wweArena);
+  }
 
-    // 3. Cyber Arcade at (-22, 3.5, -8)
-    const arcade = this.physics.createStaticBox(-22, 3.5, -8, 8.5, 7.0, 8.5);
-    this.permanentColliders.push(arcade);
-
-    // 4. Chess Pavilion at (-22, 3.5, 28)
-    const chess = this.physics.createStaticBox(-22, 3.5, 28, 8.5, 7.0, 8.5);
-    this.permanentColliders.push(chess);
-
-    // 5. Connect 4 Pavilion at (-22, 3.5, 10)
-    const connect4 = this.physics.createStaticBox(-22, 3.5, 10, 8.5, 7.0, 8.5);
-    this.permanentColliders.push(connect4);
-
-    // 6. Bowling Palace at (22, 3.5, 28)
-    const bowling = this.physics.createStaticBox(22, 3.5, 28, 8.5, 7.0, 8.5);
-    this.permanentColliders.push(bowling);
+  /**
+   * Solid footprint for a game station building, aligned with the visual mesh at its real position.
+   * (Colliders used to be hard-coded at stale coordinates which created invisible walls in the plaza.)
+   */
+  public registerStation(id: string, x: number, z: number, kind: 'cylinder' | 'box') {
+    if (!this.physics.isReady) return;
+    const body =
+      kind === 'cylinder'
+        ? this.physics.createStaticCylinder(x, 3.0, z, 10.8, 6.0)
+        : this.physics.createStaticBox(x, 3.9, z, 9.0, 7.8, 9.0);
+    this.permanentColliders.push(body);
+    this.stationBodies.set(id, body);
   }
 
   /**
@@ -112,5 +108,6 @@ export class CollisionSystem {
       this.physics.removeRigidBody(b);
     });
     this.permanentColliders = [];
+    this.stationBodies.clear();
   }
 }

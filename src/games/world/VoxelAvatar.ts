@@ -8,8 +8,230 @@ export interface VoxelAvatarConfig {
   headphoneColor?: number;
 }
 
+/* ------------------------------------------------------------------------------------------
+ * Combat animation system
+ *
+ * The avatar is a small skeleton of nested groups:
+ *   group (placement/facing, owned by the game)
+ *    └ body            – pivot at the feet: fall-over, crouch, lunge
+ *       ├ legs         – hip pivot, knee (shin) joint
+ *       └ upperPivot   – pivot at the hips: lean / twist of the whole upper body
+ *           └ torso, head, arms (shoulder pivot, elbow/forearm joint)
+ *
+ * A pose is a set of joint angles. Clips are keyframe lists of (partial) poses; the sampler
+ * blends keyframes with smoothstep and the avatar eases its current pose toward the sample.
+ * ---------------------------------------------------------------------------------------- */
+
+type PoseKey =
+  | 'lax' | 'lay' | 'laz' | 'lex' // left arm shoulder x/y/z, elbow
+  | 'rax' | 'ray' | 'raz' | 'rex'
+  | 'llx' | 'llz' | 'lkx' // left leg hip x/z, knee
+  | 'rlx' | 'rlz' | 'rkx'
+  | 'hx' | 'hy' // head
+  | 'ux' | 'uy' | 'uz' // upper body lean/twist/side-lean
+  | 'by' | 'bz' | 'bx'; // body offset up / forward, body pitch (falling)
+
+type Pose = Record<PoseKey, number>;
+
+const POSE_KEYS: PoseKey[] = [
+  'lax', 'lay', 'laz', 'lex', 'rax', 'ray', 'raz', 'rex',
+  'llx', 'llz', 'lkx', 'rlx', 'rlz', 'rkx',
+  'hx', 'hy', 'ux', 'uy', 'uz', 'by', 'bz', 'bx',
+];
+
+const makePose = (p: Partial<Pose> = {}): Pose => {
+  const out = {} as Pose;
+  POSE_KEYS.forEach((k) => (out[k] = 0));
+  return Object.assign(out, p);
+};
+
+/** Boxer's fighting stance - the base every clip is expressed against */
+const STANCE: Pose = makePose({
+  lax: -0.9, laz: 0.22, lex: -1.35,
+  rax: -0.8, raz: -0.22, rex: -1.5,
+  llx: -0.28, lkx: 0.3,
+  rlx: 0.34, rkx: 0.5,
+  ux: 0.12, uy: 0.12, hx: 0.04,
+});
+
+const GUARD: Pose = { ...STANCE, ...makePose({
+  lax: -1.25, laz: 0.5, lex: -2.0,
+  rax: -1.25, raz: -0.5, rex: -2.0,
+  llx: -0.2, lkx: 0.55, rlx: 0.25, rkx: 0.65,
+  ux: 0.32, by: -0.06, hx: 0.12,
+}) };
+
+const LYING: Partial<Pose> = {
+  bx: -Math.PI / 2, by: 0.17,
+  lax: -0.25, laz: 0.8, lex: -0.2, rax: -0.25, raz: -0.8, rex: -0.2,
+  llx: 0.0, llz: 0.15, lkx: 0.1, rlx: 0.0, rlz: -0.15, rkx: 0.1,
+  hx: -0.1, ux: 0, uy: 0,
+};
+
+interface Keyframe { t: number; p: Partial<Pose> }
+interface Clip {
+  duration: number;
+  /** moment (s) the strike connects - the game applies damage at this point */
+  impact?: number;
+  frames: Keyframe[];
+  /** freeze on the last pose instead of returning to stance */
+  hold?: boolean;
+  loop?: boolean;
+  /** clip started automatically when this one ends */
+  next?: string;
+  /** swap which side of the body the clip is mirrored on */
+}
+
+const CLIPS: Record<string, Clip> = {
+  // Lead-hand jab: quick, snappy
+  jab: {
+    duration: 0.42, impact: 0.15,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.07, p: { lax: -0.75, lex: -1.7, uy: 0.35, ux: 0.18, bz: -0.04 } },
+      { t: 0.15, p: { lax: -1.52, lex: -0.08, laz: 0.04, uy: -0.28, ux: 0.24, bz: 0.14, hy: 0.14, llx: -0.45 } },
+      { t: 0.23, p: { lax: -1.5, lex: -0.12, laz: 0.05, uy: -0.25, ux: 0.22, bz: 0.12, hy: 0.12 } },
+      { t: 0.42, p: {} },
+    ],
+  },
+  // Rear-hand cross: slower, harder, whole-body rotation
+  cross: {
+    duration: 0.55, impact: 0.2,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.1, p: { rax: -0.55, rex: -2.0, uy: 0.65, ux: 0.2, bz: -0.07, rlx: 0.45 } },
+      { t: 0.2, p: { rax: -1.55, rex: -0.05, raz: 0.0, uy: -0.62, ux: 0.3, bz: 0.26, hy: 0.22, rlx: 0.12, rkx: 0.2, lax: -1.1, lex: -1.9 } },
+      { t: 0.3, p: { rax: -1.5, rex: -0.1, raz: 0.0, uy: -0.55, ux: 0.28, bz: 0.22, hy: 0.2, rlx: 0.12, lax: -1.1, lex: -1.9 } },
+      { t: 0.55, p: {} },
+    ],
+  },
+  // Roundhouse kick: chamber, whip, recoil
+  kick: {
+    duration: 0.8, impact: 0.3,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.14, p: { rlx: -1.05, rkx: 1.7, llx: 0.05, lkx: 0.15, ux: -0.05, uy: 0.4, laz: 0.7, raz: -0.7, lax: -0.6, rax: -0.6, lex: -0.5, rex: -0.5, bz: -0.05 } },
+      { t: 0.3, p: { rlx: -1.58, rlz: 0.25, rkx: 0.05, llx: 0.08, lkx: 0.1, ux: -0.42, uy: -0.3, laz: 0.95, raz: -0.95, lax: -0.5, rax: -0.7, lex: -0.4, rex: -0.4, bz: 0.12, hx: -0.15 } },
+      { t: 0.42, p: { rlx: -1.5, rlz: 0.22, rkx: 0.1, llx: 0.08, lkx: 0.1, ux: -0.38, uy: -0.25, laz: 0.9, raz: -0.9, lax: -0.5, rax: -0.7, bz: 0.1 } },
+      { t: 0.62, p: { rlx: -0.7, rkx: 1.2, ux: 0.05, uy: 0.2, laz: 0.5, raz: -0.5 } },
+      { t: 0.8, p: {} },
+    ],
+  },
+  // Power slam (attacker): grab, hoist overhead, drive down
+  finisher: {
+    duration: 1.8, impact: 1.05,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.3, p: { lax: -1.45, lex: -0.25, laz: 0.1, rax: -1.45, rex: -0.25, raz: -0.1, ux: 0.4, bz: 0.18, lkx: 0.7, rkx: 0.7, llx: -0.5, rlx: 0.1 } },
+      { t: 0.55, p: { lax: -1.9, lex: -0.15, laz: 0.1, rax: -1.9, rex: -0.15, raz: -0.1, ux: 0.1, by: -0.06, lkx: 0.9, rkx: 0.9, llx: -0.4, rlx: 0.0 } },
+      { t: 0.85, p: { lax: -3.05, lex: -0.05, laz: 0.14, rax: -3.05, rex: -0.05, raz: -0.14, ux: -0.28, by: 0.02, lkx: 0.25, rkx: 0.25, llx: -0.2, rlx: 0.2, hx: -0.3 } },
+      { t: 1.05, p: { lax: -1.0, lex: -0.1, laz: 0.1, rax: -1.0, rex: -0.1, raz: -0.1, ux: 0.75, by: -0.18, bz: 0.2, lkx: 0.95, rkx: 0.95, llx: -0.6, rlx: 0.4, hx: 0.3 } },
+      { t: 1.3, p: { lax: -0.9, lex: -0.4, rax: -0.9, rex: -0.4, ux: 0.6, by: -0.14, bz: 0.15, lkx: 0.8, rkx: 0.8, hx: 0.25 } },
+      { t: 1.8, p: {} },
+    ],
+  },
+  // Power slam (victim): hoisted, thrown flat on the mat, then gets up
+  slammed: {
+    duration: 2.8, impact: 1.05,
+    next: 'getup',
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.3, p: { ux: 0.55, hx: 0.35, lax: -0.5, laz: 0.5, rax: -0.5, raz: -0.5, lex: -0.5, rex: -0.5, by: 0.1, bx: -0.1 } },
+      { t: 0.6, p: { ux: 0.1, lax: -1.5, laz: 0.6, rax: -1.5, raz: -0.6, lex: -0.3, rex: -0.3, by: 0.55, bx: -0.55, llx: 0.4, rlx: 0.4, lkx: 0.5, rkx: 0.5 } },
+      { t: 0.88, p: { by: 1.75, bx: -1.2, bz: 0.2, ux: -0.1, lax: -2.4, laz: 0.4, rax: -2.4, raz: -0.4, lex: -0.2, rex: -0.2, llx: 0.2, rlx: 0.3, lkx: 0.3, rkx: 0.3, hx: -0.3 } },
+      { t: 1.05, p: { ...LYING } },
+      { t: 1.12, p: { ...LYING, by: 0.24, lax: -0.1, rax: -0.1 } },
+      { t: 1.2, p: { ...LYING } },
+      { t: 2.2, p: { ...LYING, hx: -0.2 } },
+      { t: 2.8, p: { ...LYING } },
+    ],
+  },
+  // Standing up off the mat
+  getup: {
+    duration: 1.0,
+    frames: [
+      { t: 0, p: { ...LYING } },
+      { t: 0.35, p: { bx: -0.8, by: 0.12, ux: 0.6, lax: -0.6, laz: 0.4, rax: -0.6, raz: -0.4, lkx: 1.2, rkx: 1.2, llx: -1.0, rlx: -0.9, hx: 0.2 } },
+      { t: 0.7, p: { bx: -0.1, by: -0.2, ux: 0.5, lkx: 1.0, rkx: 1.0, llx: -0.6, rlx: -0.2, lax: -1.0, rax: -1.0, hx: 0.15 } },
+      { t: 1.0, p: {} },
+    ],
+  },
+  // Taking a clean hit to the head/body
+  hit: {
+    duration: 0.42,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.07, p: { ux: -0.38, hx: -0.5, bz: -0.14, lax: -0.4, rax: -0.5, lex: -0.9, rex: -1.0, laz: 0.7, raz: -0.7, llx: -0.1, rlx: 0.6 } },
+      { t: 0.2, p: { ux: -0.3, hx: -0.4, bz: -0.1, lax: -0.5, rax: -0.55, lex: -1.0, rex: -1.1, laz: 0.6, raz: -0.6 } },
+      { t: 0.42, p: {} },
+    ],
+  },
+  // Heavy blow: stagger backwards
+  hit_heavy: {
+    duration: 0.8,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.1, p: { ux: -0.55, hx: -0.7, bz: -0.2, by: 0.04, lax: -0.1, rax: -0.2, laz: 1.0, raz: -1.0, lex: -0.4, rex: -0.4, llx: 0.2, rlx: 0.8, lkx: 0.5, rkx: 0.2 } },
+      { t: 0.3, p: { ux: -0.4, hx: -0.5, bz: -0.12, lax: -0.3, rax: -0.3, laz: 0.9, raz: -0.9, lex: -0.5, rex: -0.5, llx: -0.5, rlx: 0.5 } },
+      { t: 0.55, p: { ux: 0.15, hx: 0.1 } },
+      { t: 0.8, p: {} },
+    ],
+  },
+  // Blocked strike - shake but stay up
+  guard_hit: {
+    duration: 0.25,
+    frames: [
+      { t: 0, p: { ...GUARD } },
+      { t: 0.06, p: { ...GUARD, ux: 0.12, bz: -0.1, hx: -0.1 } },
+      { t: 0.25, p: { ...GUARD } },
+    ],
+  },
+  // Knocked out: collapse and stay down
+  ko: {
+    duration: 1.1, hold: true,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.15, p: { ux: -0.5, hx: -0.6, bz: -0.15, lax: -0.2, rax: -0.2, laz: 1.0, raz: -1.0, llx: 0.3, rlx: 0.7, lkx: 0.7, rkx: 0.3 } },
+      { t: 0.5, p: { bx: -1.1, by: 0.45, bz: -0.4, ux: -0.2, lax: -0.5, rax: -0.5, laz: 0.9, raz: -0.9, lkx: 0.6, rkx: 0.4, llx: 0.3, rlx: 0.2 } },
+      { t: 0.75, p: { ...LYING, by: 0.26 } },
+      { t: 0.9, p: { ...LYING, by: 0.19 } },
+      { t: 1.1, p: { ...LYING } },
+    ],
+  },
+  // Stay flat on the mat (used when a slam finishes the match)
+  down: {
+    duration: 0.3, hold: true,
+    frames: [
+      { t: 0, p: { ...LYING } },
+      { t: 0.3, p: { ...LYING } },
+    ],
+  },
+  // Champion celebration (loops)
+  victory: {
+    duration: 1.2, loop: true,
+    frames: [
+      { t: 0, p: { lax: -3.0, lex: -0.1, laz: 0.4, rax: -2.9, rex: -0.1, raz: -0.4, ux: -0.08, hx: -0.25, by: 0, llx: -0.1, rlx: 0.1, lkx: 0.2, rkx: 0.2 } },
+      { t: 0.3, p: { lax: -2.8, lex: -0.1, laz: 0.55, rax: -3.1, rex: -0.1, raz: -0.3, ux: -0.05, hx: -0.2, by: 0.22, llx: -0.2, rlx: 0.2, lkx: 0.1, rkx: 0.1 } },
+      { t: 0.6, p: { lax: -2.9, lex: -0.1, laz: 0.4, rax: -2.9, rex: -0.1, raz: -0.4, ux: -0.1, hx: -0.25, by: 0, llx: -0.1, rlx: 0.1, lkx: 0.25, rkx: 0.25 } },
+      { t: 0.9, p: { lax: -3.1, lex: -0.1, laz: 0.3, rax: -2.8, rex: -0.1, raz: -0.55, ux: -0.05, hx: -0.2, by: 0.22, llx: -0.2, rlx: 0.2, lkx: 0.1, rkx: 0.1 } },
+      { t: 1.2, p: { lax: -3.0, lex: -0.1, laz: 0.4, rax: -2.9, rex: -0.1, raz: -0.4, ux: -0.08, hx: -0.25, by: 0, llx: -0.1, rlx: 0.1, lkx: 0.2, rkx: 0.2 } },
+    ],
+  },
+};
+
+/** Timing info the game needs (impact frame, total length) without touching animation internals */
+export const COMBAT_CLIP_INFO: Record<string, { duration: number; impact: number }> = Object.fromEntries(
+  Object.entries(CLIPS).map(([k, c]) => [k, { duration: c.duration, impact: c.impact ?? 0 }])
+);
+
+const smooth = (x: number) => x * x * (3 - 2 * x);
+
 export class VoxelAvatar {
   public group: THREE.Group;
+  /** Pivot at the feet (fall-over / lunge / crouch) */
+  public body: THREE.Group;
+  private upperPivot: THREE.Group;
+  private upperInner: THREE.Group;
 
   // Body parts
   public headGroup: THREE.Group;
@@ -20,23 +242,38 @@ export class VoxelAvatar {
   public rightArmGroup: THREE.Group;
   public leftLegGroup: THREE.Group;
   public rightLegGroup: THREE.Group;
+  public leftForearm: THREE.Group;
+  public rightForearm: THREE.Group;
+  public leftShin: THREE.Group;
+  public rightShin: THREE.Group;
 
-  // Animation timers & states
+  // Locomotion timers
   private walkTime = 0;
-  private punchTime = 0;
-  private kickTime = 0;
-  private hitStunTime = 0;
-  private finisherTime = 0;
 
-  public isPunching = false;
-  public isKicking = false;
+  // Combat animation state
+  public combatMode = false;
+  private pose: Pose = makePose(STANCE);
+  private clipName: string | null = null;
+  private clipT = 0;
+  private clipSpeed = 1;
+  private moveFwd = 0;
+  private moveSide = 0;
+  private locoPhase = 0;
+  private idlePhase = Math.random() * 6;
   public isGuarding = false;
-  public isHitStunned = false;
-  public isExecutingFinisher = false;
+
   public isSitting = false;
 
   constructor(config: VoxelAvatarConfig = {}) {
     this.group = new THREE.Group();
+    this.body = new THREE.Group();
+    this.group.add(this.body);
+    this.upperPivot = new THREE.Group();
+    this.upperPivot.position.set(0, 0.8, 0);
+    this.upperInner = new THREE.Group();
+    this.upperInner.position.set(0, -0.8, 0);
+    this.upperPivot.add(this.upperInner);
+    this.body.add(this.upperPivot);
 
     const skinColor = config.skinColor ?? 0xffdbac;
     const hoodieColor = config.hoodieColor ?? 0x00f0ff;
@@ -70,7 +307,7 @@ export class VoxelAvatar {
     pocket.position.set(0, -0.15, 0.145);
     this.torsoGroup.add(pocket);
 
-    this.group.add(this.torsoGroup);
+    this.upperInner.add(this.torsoGroup);
 
     // 2. Head with detailed face, hair, and cyber headphones
     this.headGroup = new THREE.Group();
@@ -123,102 +360,254 @@ export class VoxelAvatar {
     rightGlow.position.set(0.33, 0.04, 0);
 
     this.headGroup.add(band, leftCup, leftGlow, rightCup, rightGlow);
-    this.group.add(this.headGroup);
+    this.upperInner.add(this.headGroup);
 
-    // 3. Left & Right Arms
-    const armGeo = new THREE.BoxGeometry(0.24, 0.72, 0.24);
+    // 3. Arms: upper arm + elbow joint (forearm & hand)
+    const upperArmGeo = new THREE.BoxGeometry(0.24, 0.38, 0.24);
+    const foreArmGeo = new THREE.BoxGeometry(0.22, 0.34, 0.22);
+    const handGeo = new THREE.BoxGeometry(0.24, 0.16, 0.24);
 
-    // Left Arm
-    this.leftArmGroup = new THREE.Group();
-    this.leftArmGroup.position.set(-0.4, 1.2, 0);
+    const buildArm = (x: number) => {
+      const shoulder = new THREE.Group();
+      shoulder.position.set(x, 1.2, 0);
+      const upper = new THREE.Mesh(upperArmGeo, hoodieMat);
+      upper.position.y = -0.17;
+      upper.castShadow = true;
+      const elbow = new THREE.Group();
+      elbow.position.y = -0.36;
+      const fore = new THREE.Mesh(foreArmGeo, hoodieMat);
+      fore.position.y = -0.16;
+      fore.castShadow = true;
+      const hand = new THREE.Mesh(handGeo, skinMat);
+      hand.position.y = -0.34;
+      elbow.add(fore, hand);
+      shoulder.add(upper, elbow);
+      this.upperInner.add(shoulder);
+      return { shoulder, elbow };
+    };
+    const la = buildArm(-0.4);
+    const ra = buildArm(0.4);
+    this.leftArmGroup = la.shoulder;
+    this.leftForearm = la.elbow;
+    this.rightArmGroup = ra.shoulder;
+    this.rightForearm = ra.elbow;
 
-    const leftArmMesh = new THREE.Mesh(armGeo, hoodieMat);
-    leftArmMesh.position.y = -0.32;
-    leftArmMesh.castShadow = true;
+    // 4. Legs: thigh + knee joint (shin & shoe)
+    const thighGeo = new THREE.BoxGeometry(0.25, 0.38, 0.25);
+    const shinGeo = new THREE.BoxGeometry(0.23, 0.34, 0.23);
+    const shoeGeo = new THREE.BoxGeometry(0.25, 0.14, 0.34);
 
-    const leftHand = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.22), skinMat);
-    leftHand.position.y = -0.66;
-    this.leftArmGroup.add(leftArmMesh, leftHand);
-    this.group.add(this.leftArmGroup);
-
-    // Right Arm
-    this.rightArmGroup = new THREE.Group();
-    this.rightArmGroup.position.set(0.4, 1.2, 0);
-
-    const rightArmMesh = new THREE.Mesh(armGeo, hoodieMat);
-    rightArmMesh.position.y = -0.32;
-    rightArmMesh.castShadow = true;
-
-    const rightHand = new THREE.Mesh(new THREE.BoxGeometry(0.22, 0.14, 0.22), skinMat);
-    rightHand.position.y = -0.66;
-    this.rightArmGroup.add(rightArmMesh, rightHand);
-    this.group.add(this.rightArmGroup);
-
-    // 4. Left & Right Legs
-    const legGeo = new THREE.BoxGeometry(0.24, 0.72, 0.24);
-
-    // Left Leg
-    this.leftLegGroup = new THREE.Group();
-    this.leftLegGroup.position.set(-0.13, 0.74, 0);
-
-    const leftLegMesh = new THREE.Mesh(legGeo, pantsMat);
-    leftLegMesh.position.y = -0.32;
-    leftLegMesh.castShadow = true;
-
-    const leftShoe = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.14, 0.32), shoeMat);
-    leftShoe.position.set(0, -0.68, 0.04);
-    this.leftLegGroup.add(leftLegMesh, leftShoe);
-    this.group.add(this.leftLegGroup);
-
-    // Right Leg
-    this.rightLegGroup = new THREE.Group();
-    this.rightLegGroup.position.set(0.13, 0.74, 0);
-
-    const rightLegMesh = new THREE.Mesh(legGeo, pantsMat);
-    rightLegMesh.position.y = -0.32;
-    rightLegMesh.castShadow = true;
-
-    const rightShoe = new THREE.Mesh(new THREE.BoxGeometry(0.25, 0.14, 0.32), shoeMat);
-    rightShoe.position.set(0, -0.68, 0.04);
-    this.rightLegGroup.add(rightLegMesh, rightShoe);
-    this.group.add(this.rightLegGroup);
+    const buildLeg = (x: number) => {
+      const hip = new THREE.Group();
+      hip.position.set(x, 0.74, 0);
+      const thigh = new THREE.Mesh(thighGeo, pantsMat);
+      thigh.position.y = -0.17;
+      thigh.castShadow = true;
+      const knee = new THREE.Group();
+      knee.position.y = -0.36;
+      const shin = new THREE.Mesh(shinGeo, pantsMat);
+      shin.position.y = -0.16;
+      shin.castShadow = true;
+      const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+      shoe.position.set(0, -0.31, 0.05);
+      knee.add(shin, shoe);
+      hip.add(thigh, knee);
+      this.body.add(hip);
+      return { hip, knee };
+    };
+    const ll = buildLeg(-0.13);
+    const rl = buildLeg(0.13);
+    this.leftLegGroup = ll.hip;
+    this.leftShin = ll.knee;
+    this.rightLegGroup = rl.hip;
+    this.rightShin = rl.knee;
   }
 
-  // --- COMBAT ACTIONS TRIGGER ---
+  // --- COMBAT API -----------------------------------------------------------------------
 
-  public triggerPunch() {
-    this.isPunching = true;
-    this.punchTime = 0;
-    this.isKicking = false;
+  /** Switch the avatar into / out of the fighter's stance animation system */
+  public setCombatMode(on: boolean) {
+    this.combatMode = on;
+    this.clipName = null;
+    this.clipT = 0;
+    this.isGuarding = false;
+    if (on) {
+      this.pose = makePose(STANCE);
+      this.applyPose(this.pose);
+    } else {
+      this.resetJoints();
+    }
   }
 
-  public triggerKick() {
-    this.isKicking = true;
-    this.kickTime = 0;
-    this.isPunching = false;
+  /** Movement relative to the opponent: fwd (+ toward / - away), side (strafe). Range -1..1 */
+  public setCombatMotion(fwd: number, side: number) {
+    this.moveFwd = fwd;
+    this.moveSide = side;
   }
 
   public setGuarding(guarding: boolean) {
     this.isGuarding = guarding;
   }
 
-  public triggerHitStun() {
-    this.isHitStunned = true;
-    this.hitStunTime = 0;
+  /** Play a named clip. Returns false if the clip is unknown. */
+  public play(name: string, speed: number = 1): boolean {
+    if (!CLIPS[name]) return false;
+    this.clipName = name;
+    this.clipT = 0;
+    this.clipSpeed = speed;
+    return true;
   }
 
-  public triggerFinisherAnimation() {
-    this.isExecutingFinisher = true;
-    this.finisherTime = 0;
+  public get currentClip(): string | null {
+    return this.clipName;
+  }
+
+  public get clipTime(): number {
+    return this.clipT;
+  }
+
+  /** True while an action/reaction clip is playing (looping/held clips excluded) */
+  public get isBusy(): boolean {
+    if (!this.clipName) return false;
+    const c = CLIPS[this.clipName];
+    return !c.loop && !c.hold;
+  }
+
+  public get isDown(): boolean {
+    return this.clipName === 'ko' || this.clipName === 'slammed' || this.clipName === 'getup' || this.clipName === 'down';
+  }
+
+  public clearClip() {
+    this.clipName = null;
+  }
+
+  // Convenience wrappers kept for older callers
+  public triggerPunch() { this.play('jab'); }
+  public triggerKick() { this.play('kick'); }
+  public triggerHitStun() { this.play('hit'); }
+  public triggerFinisherAnimation() { this.play('finisher'); }
+
+  private sampleClip(clip: Clip, t: number): Pose {
+    const frames = clip.frames;
+    if (t <= frames[0].t) return { ...STANCE, ...frames[0].p } as Pose;
+    for (let i = 1; i < frames.length; i++) {
+      if (t <= frames[i].t) {
+        const a = { ...STANCE, ...frames[i - 1].p } as Pose;
+        const b = { ...STANCE, ...frames[i].p } as Pose;
+        const k = smooth((t - frames[i - 1].t) / Math.max(1e-4, frames[i].t - frames[i - 1].t));
+        const out = makePose();
+        for (const key of POSE_KEYS) out[key] = a[key] + (b[key] - a[key]) * k;
+        return out;
+      }
+    }
+    return { ...STANCE, ...frames[frames.length - 1].p } as Pose;
+  }
+
+  private applyPose(p: Pose) {
+    this.leftArmGroup.rotation.set(p.lax, p.lay, p.laz);
+    this.leftForearm.rotation.set(p.lex, 0, 0);
+    this.rightArmGroup.rotation.set(p.rax, p.ray, p.raz);
+    this.rightForearm.rotation.set(p.rex, 0, 0);
+    this.leftLegGroup.rotation.set(p.llx, 0, p.llz);
+    this.leftShin.rotation.set(p.lkx, 0, 0);
+    this.rightLegGroup.rotation.set(p.rlx, 0, p.rlz);
+    this.rightShin.rotation.set(p.rkx, 0, 0);
+    this.headGroup.rotation.set(p.hx, p.hy, 0);
+    this.upperPivot.rotation.set(p.ux, p.uy, p.uz);
+    this.body.position.set(0, p.by, p.bz);
+    this.body.rotation.set(p.bx, 0, 0);
+  }
+
+  private resetJoints() {
+    this.pose = makePose();
+    this.applyPose(this.pose);
+    this.upperPivot.rotation.set(0, 0, 0);
+    this.body.position.set(0, 0, 0);
+    this.body.rotation.set(0, 0, 0);
+    this.leftForearm.rotation.set(0, 0, 0);
+    this.rightForearm.rotation.set(0, 0, 0);
+    this.leftShin.rotation.set(0, 0, 0);
+    this.rightShin.rotation.set(0, 0, 0);
+  }
+
+  private updateCombat(delta: number) {
+    this.idlePhase += delta;
+    let target: Pose;
+    let rate = 14;
+
+    if (this.clipName) {
+      const clip = CLIPS[this.clipName];
+      this.clipT += delta * this.clipSpeed;
+      if (this.clipT >= clip.duration) {
+        if (clip.loop) {
+          this.clipT -= clip.duration;
+        } else if (clip.hold) {
+          this.clipT = clip.duration;
+        } else {
+          const next = clip.next;
+          this.clipName = null;
+          if (next) this.play(next);
+        }
+      }
+    }
+
+    if (this.clipName) {
+      const clip = CLIPS[this.clipName];
+      target = this.sampleClip(clip, this.clipT);
+      rate = 34; // keyframes already carry the easing; follow them tightly
+    } else if (this.isGuarding) {
+      target = { ...GUARD };
+      const brace = Math.sin(this.idlePhase * 9) * 0.015;
+      target.by += brace;
+    } else {
+      target = { ...STANCE };
+      const mag = Math.min(1, Math.hypot(this.moveFwd, this.moveSide));
+
+      // bouncing boxer idle
+      const bounce = Math.sin(this.idlePhase * 6.5);
+      target.by += bounce * 0.025 * (1 - mag * 0.5);
+      target.lkx += bounce * 0.07;
+      target.rkx -= bounce * 0.07;
+      target.lex += Math.sin(this.idlePhase * 3.1) * 0.06;
+      target.rex += Math.sin(this.idlePhase * 3.1 + 1) * 0.06;
+
+      if (mag > 0.05) {
+        this.locoPhase += delta * (8 + mag * 3);
+        const sw = Math.sin(this.locoPhase);
+        const cw = Math.cos(this.locoPhase);
+        // shuffle: feet swap, knees lift on the forward swing
+        target.llx += sw * 0.5 * mag;
+        target.rlx -= sw * 0.5 * mag;
+        target.lkx += Math.max(0, -cw) * 0.7 * mag;
+        target.rkx += Math.max(0, cw) * 0.7 * mag;
+        target.llz += this.moveSide * 0.12 * mag;
+        target.rlz += this.moveSide * 0.12 * mag;
+        target.ux += this.moveFwd * -0.06;
+        target.uz += -this.moveSide * 0.12;
+        target.bz += this.moveFwd * 0.03;
+        target.by += Math.abs(Math.sin(this.locoPhase)) * 0.035 * mag;
+      }
+    }
+
+    const k = 1 - Math.exp(-rate * delta);
+    for (const key of POSE_KEYS) {
+      this.pose[key] += (target[key] - this.pose[key]) * k;
+    }
+    this.applyPose(this.pose);
   }
 
   public setSittingPose(sitting: boolean) {
     this.isSitting = sitting;
     if (sitting) {
+      this.resetJoints();
       this.leftLegGroup.rotation.set(-Math.PI / 2, 0, 0);
       this.rightLegGroup.rotation.set(-Math.PI / 2, 0, 0);
+      this.leftShin.rotation.set(Math.PI / 2, 0, 0);
+      this.rightShin.rotation.set(Math.PI / 2, 0, 0);
       this.leftArmGroup.rotation.set(-Math.PI / 3, 0, 0);
       this.rightArmGroup.rotation.set(-Math.PI / 3, 0, 0);
+      this.leftForearm.rotation.set(-0.5, 0, 0);
+      this.rightForearm.rotation.set(-0.5, 0, 0);
       this.torsoGroup.rotation.set(0, 0, 0);
       this.torsoGroup.position.set(0, 0.85, 0);
       this.headGroup.rotation.set(0, 0, 0);
@@ -226,177 +615,69 @@ export class VoxelAvatar {
       this.group.position.y = 0.2;
     } else {
       this.walkTime = 0;
-      this.leftLegGroup.rotation.set(0, 0, 0);
-      this.rightLegGroup.rotation.set(0, 0, 0);
-      this.leftArmGroup.rotation.set(0, 0, 0);
-      this.rightArmGroup.rotation.set(0, 0, 0);
+      this.resetJoints();
       this.torsoGroup.rotation.set(0, 0, 0);
       this.torsoGroup.position.set(0, 0.85, 0);
       this.headGroup.rotation.set(0, 0, 0);
       this.headGroup.position.set(0, 1.48, 0);
       this.group.position.y = 0;
-      this.isHitStunned = false;
-      this.isPunching = false;
-      this.isKicking = false;
       this.isGuarding = false;
-      this.isExecutingFinisher = false;
+      this.clipName = null;
+      if (this.combatMode) this.pose = makePose(STANCE);
     }
   }
 
   public update(delta: number, isMoving: boolean, isSprinting: boolean, isJumping: boolean) {
     if (this.isSitting) return;
 
-    // 1. COMBAT ANIMATION: HIT STUN
-    if (this.isHitStunned) {
-      this.hitStunTime += delta * 14;
-      const stunProg = Math.sin(this.hitStunTime);
-      this.headGroup.rotation.x = -0.4 * stunProg;
-      this.torsoGroup.rotation.x = -0.3 * stunProg;
-      this.leftArmGroup.rotation.x = 0.6 * stunProg;
-      this.rightArmGroup.rotation.x = 0.6 * stunProg;
-
-      if (this.hitStunTime >= Math.PI) {
-        this.isHitStunned = false;
-        this.hitStunTime = 0;
-        this.headGroup.rotation.x = 0;
-        this.torsoGroup.rotation.x = 0;
-      }
+    if (this.combatMode) {
+      this.updateCombat(delta);
       return;
     }
 
-    // 2. COMBAT ANIMATION: PUNCH (Fast Jab / Cross with Torso Lunge)
-    if (this.isPunching) {
-      this.punchTime += delta * 15; // Snappy punch speed
-      const prog = Math.sin(this.punchTime);
-
-      // Right arm punches forward straight & extends towards +Z
-      this.rightArmGroup.rotation.x = -Math.PI / 1.7 * prog;
-      this.rightArmGroup.rotation.z = -0.2 * prog;
-      this.rightArmGroup.position.z = prog * 0.35;
-
-      // Torso lunges forward and twists into the punch
-      this.torsoGroup.position.z = prog * 0.22;
-      this.torsoGroup.rotation.y = -0.4 * prog;
-      this.headGroup.position.z = prog * 0.2;
-      this.headGroup.rotation.y = 0.25 * prog; // Head stays focused on opponent
-
-      // Left arm holds tight high boxing guard
-      this.leftArmGroup.rotation.x = -Math.PI / 2.3 * prog;
-      this.leftArmGroup.rotation.z = 0.35 * prog;
-
-      if (this.punchTime >= Math.PI) {
-        this.isPunching = false;
-        this.punchTime = 0;
-        this.rightArmGroup.rotation.set(0, 0, 0);
-        this.rightArmGroup.position.z = 0;
-        this.leftArmGroup.rotation.set(0, 0, 0);
-        this.torsoGroup.rotation.set(0, 0, 0);
-        this.torsoGroup.position.z = 0;
-        this.headGroup.rotation.set(0, 0, 0);
-        this.headGroup.position.z = 0;
-      }
-      return;
-    }
-
-    // 3. COMBAT ANIMATION: HEAVY KICK (Dropkick / High Roundhouse Kick)
-    if (this.isKicking) {
-      this.kickTime += delta * 11; // Powerful heavy kick
-      const prog = Math.sin(this.kickTime);
-
-      // Right leg snaps high up in the air & extends forward towards +Z!
-      this.rightLegGroup.rotation.x = -Math.PI / 1.55 * prog;
-      this.rightLegGroup.rotation.z = 0.25 * prog;
-      this.rightLegGroup.position.z = prog * 0.45;
-
-      // Body lunges forward and leans dynamically
-      this.torsoGroup.position.z = prog * 0.2;
-      this.torsoGroup.rotation.x = -0.3 * prog;
-      this.torsoGroup.rotation.y = 0.25 * prog;
-
-      // Arms flare out dynamically for wrestling balance
-      this.leftArmGroup.rotation.z = -0.85 * prog;
-      this.leftArmGroup.rotation.x = -0.45 * prog;
-      this.rightArmGroup.rotation.z = 0.85 * prog;
-      this.rightArmGroup.rotation.x = -0.45 * prog;
-
-      if (this.kickTime >= Math.PI) {
-        this.isKicking = false;
-        this.kickTime = 0;
-        this.rightLegGroup.rotation.set(0, 0, 0);
-        this.rightLegGroup.position.z = 0;
-        this.torsoGroup.rotation.set(0, 0, 0);
-        this.torsoGroup.position.z = 0;
-        this.leftArmGroup.rotation.set(0, 0, 0);
-        this.rightArmGroup.rotation.set(0, 0, 0);
-      }
-      return;
-    }
-
-    // 4. COMBAT ANIMATION: DEFENSIVE GUARD / SHIELD
-    if (this.isGuarding) {
-      // Both arms crossed defensively in front of face
-      this.leftArmGroup.rotation.x = -Math.PI / 2.1;
-      this.leftArmGroup.rotation.z = 0.45;
-      this.rightArmGroup.rotation.x = -Math.PI / 2.1;
-      this.rightArmGroup.rotation.z = -0.45;
-      this.torsoGroup.rotation.x = 0.15; // Crouched guard
-      return;
-    }
-
-    // 5. COMBAT ANIMATION: WWE FINISHER SLAM
-    if (this.isExecutingFinisher) {
-      this.finisherTime += delta * 8;
-      const prog = Math.sin(this.finisherTime);
-
-      // Arms raised high above head
-      this.leftArmGroup.rotation.x = -Math.PI * 0.9 * prog;
-      this.rightArmGroup.rotation.x = -Math.PI * 0.9 * prog;
-      this.torsoGroup.position.y = 0.85 + prog * 0.4;
-
-      if (this.finisherTime >= Math.PI) {
-        this.isExecutingFinisher = false;
-        this.finisherTime = 0;
-        this.leftArmGroup.rotation.set(0, 0, 0);
-        this.rightArmGroup.rotation.set(0, 0, 0);
-        this.torsoGroup.position.y = 0.85;
-      }
-      return;
-    }
-
-    // 6. STANDARD LOCOMOTION (Walk, Sprint, Jump, Idle)
+    // STANDARD LOCOMOTION (Walk, Sprint, Jump, Idle)
     const targetTilt = isSprinting && isMoving ? 0.18 : 0;
-    this.torsoGroup.rotation.x = THREE.MathUtils.lerp(this.torsoGroup.rotation.x, targetTilt, delta * 8);
+    this.upperPivot.rotation.x = THREE.MathUtils.lerp(this.upperPivot.rotation.x, targetTilt, delta * 8);
 
     if (isJumping) {
-      if (isMoving) {
-        // Dynamic running jump: forward leap with staggered legs and raised arms
-        this.leftLegGroup.rotation.x = THREE.MathUtils.lerp(this.leftLegGroup.rotation.x, -0.65, delta * 12);
-        this.rightLegGroup.rotation.x = THREE.MathUtils.lerp(this.rightLegGroup.rotation.x, 0.55, delta * 12);
-        this.leftArmGroup.rotation.x = THREE.MathUtils.lerp(this.leftArmGroup.rotation.x, -1.2, delta * 12);
-        this.rightArmGroup.rotation.x = THREE.MathUtils.lerp(this.rightArmGroup.rotation.x, -1.2, delta * 12);
-      } else {
-        // Vertical jump tuck
-        this.leftLegGroup.rotation.x = THREE.MathUtils.lerp(this.leftLegGroup.rotation.x, -0.55, delta * 12);
-        this.rightLegGroup.rotation.x = THREE.MathUtils.lerp(this.rightLegGroup.rotation.x, 0.45, delta * 12);
-        this.leftArmGroup.rotation.x = THREE.MathUtils.lerp(this.leftArmGroup.rotation.x, -1.4, delta * 12);
-        this.rightArmGroup.rotation.x = THREE.MathUtils.lerp(this.rightArmGroup.rotation.x, -1.4, delta * 12);
-      }
+      const fwd = isMoving;
+      this.leftLegGroup.rotation.x = THREE.MathUtils.lerp(this.leftLegGroup.rotation.x, fwd ? -0.65 : -0.55, delta * 12);
+      this.rightLegGroup.rotation.x = THREE.MathUtils.lerp(this.rightLegGroup.rotation.x, fwd ? 0.55 : 0.45, delta * 12);
+      this.leftShin.rotation.x = THREE.MathUtils.lerp(this.leftShin.rotation.x, 0.3, delta * 12);
+      this.rightShin.rotation.x = THREE.MathUtils.lerp(this.rightShin.rotation.x, 0.9, delta * 12);
+      this.leftArmGroup.rotation.x = THREE.MathUtils.lerp(this.leftArmGroup.rotation.x, fwd ? -1.2 : -1.4, delta * 12);
+      this.rightArmGroup.rotation.x = THREE.MathUtils.lerp(this.rightArmGroup.rotation.x, fwd ? -1.2 : -1.4, delta * 12);
+      this.leftForearm.rotation.x = THREE.MathUtils.lerp(this.leftForearm.rotation.x, -0.4, delta * 12);
+      this.rightForearm.rotation.x = THREE.MathUtils.lerp(this.rightForearm.rotation.x, -0.4, delta * 12);
     } else if (isMoving) {
       const frequency = isSprinting ? 15 : 9.5;
       const amplitude = isSprinting ? 1.05 : 0.7;
       this.walkTime += delta * frequency;
 
-      const angle = Math.sin(this.walkTime) * amplitude;
+      const w = this.walkTime;
+      const angle = Math.sin(w) * amplitude;
 
       this.leftLegGroup.rotation.x = angle;
       this.rightLegGroup.rotation.x = -angle;
       this.leftArmGroup.rotation.x = -angle * 0.85;
       this.rightArmGroup.rotation.x = angle * 0.85;
 
-      this.headGroup.position.y = 1.48 + Math.abs(Math.sin(this.walkTime * 2)) * 0.04;
+      // Knees fold while a leg swings forward; elbows bend on the forward arm swing
+      const kneeAmt = isSprinting ? 1.3 : 0.85;
+      this.leftShin.rotation.x = Math.max(0, -Math.cos(w)) * kneeAmt;
+      this.rightShin.rotation.x = Math.max(0, Math.cos(w)) * kneeAmt;
+      const elbowBase = isSprinting ? -1.0 : -0.3;
+      this.leftForearm.rotation.x = elbowBase - Math.max(0, Math.sin(w)) * 0.5;
+      this.rightForearm.rotation.x = elbowBase - Math.max(0, -Math.sin(w)) * 0.5;
+
+      this.headGroup.position.y = 1.48 + Math.abs(Math.sin(w * 2)) * 0.04;
     } else {
       this.leftLegGroup.rotation.x = THREE.MathUtils.lerp(this.leftLegGroup.rotation.x, 0, delta * 10);
       this.rightLegGroup.rotation.x = THREE.MathUtils.lerp(this.rightLegGroup.rotation.x, 0, delta * 10);
+      this.leftShin.rotation.x = THREE.MathUtils.lerp(this.leftShin.rotation.x, 0, delta * 10);
+      this.rightShin.rotation.x = THREE.MathUtils.lerp(this.rightShin.rotation.x, 0, delta * 10);
+      this.leftForearm.rotation.x = THREE.MathUtils.lerp(this.leftForearm.rotation.x, -0.12, delta * 10);
+      this.rightForearm.rotation.x = THREE.MathUtils.lerp(this.rightForearm.rotation.x, -0.12, delta * 10);
 
       const breathing = Math.sin(Date.now() * 0.0035);
       this.torsoGroup.position.y = 0.85 + breathing * 0.015;

@@ -28,7 +28,7 @@ export interface GameInfo {
 
 export type PlayerSymbol = 'X' | 'O' | null;
 
-export type GameMode = 'vs-ai' | 'pass-and-play';
+export type GameMode = 'vs-ai' | 'pass-and-play' | 'online';
 
 export type AIDifficulty = 'easy' | 'medium' | 'hard';
 

@@ -1,256 +1,315 @@
 import * as THREE from 'three';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { PhysicsWorld } from './PhysicsWorld';
+import { CarSpec, CAR_SPECS } from './CarSpecs';
 
+/**
+ * Arcade-realistic car model on top of a single Rapier dynamic body.
+ *
+ *  - Longitudinal: engine torque curve per gear (with shift cut + throttle ramp),
+ *    aerodynamic/rolling drag, engine braking, ABS-style braking and reverse.
+ *  - Lateral: world velocity is preserved while the car yaws (bicycle model), and tyre
+ *    grip bleeds the sideways component off. That produces natural understeer, slip
+ *    angles and handbrake drifts without scripted slide velocities.
+ *  - Walls are handled by Rapier (CCD on) - we read the post-collision velocity every frame.
+ */
 export class VehiclePhysics {
   private physics: PhysicsWorld;
   public body!: RAPIER.RigidBody;
   public collider!: RAPIER.Collider;
 
-  // Vehicle dynamics parameters
-  public speed = 0; // Forward scalar speed in m/s
-  public maxSpeed = 52.0; // ~187 km/h (endless racing cruising top speed)
-  public boostSpeed = 68.0; // ~245 km/h (nitro racing top speed)
-  public reverseMaxSpeed = -14.0;
-  public acceleration = 34.0; // m/s^2 fast, exhilarating supercar acceleration
-  public baseAcceleration = 34.0;
-  public boostAccel = 52.0; // m/s^2 nitro surge
-  public brakeForce = 45.0; // m/s^2 responsive braking
-  public lateralGrip = 14.0; // Tire lateral friction coefficient
-  public driftGrip = 2.8; // Reduced lateral friction during handbrake drift
-  public dragCoeff = 0.016; // Aerodynamic air drag for high-speed cruising
-  public steerAngle = 0;
-  public maxSteerAngle = 0.65;
-  public steerSpeed = 6.5;
+  public spec: CarSpec = CAR_SPECS[0];
 
-  // Nitro / Boost state
+  // Exposed dynamics (HUD / audio / visuals)
+  public speed = 0; // signed forward speed (m/s)
+  public maxSpeed = CAR_SPECS[0].maxSpeed;
+  public boostSpeed = CAR_SPECS[0].boostSpeed;
+  public steerAngle = 0; // + = left (yaw increases)
   public isBoosting = false;
+  public gear = 1;
+  public rpm = 0; // 0..1
 
-  // Drift states
+  // Drift state
   public isDrifting = false;
-  public driftAngle = 0; // Degrees of slip angle (up to 55 degrees)
+  public driftAngle = 0;
   public driftPoints = 0;
   public driftComboMultiplier = 1.0;
   private driftTimer = 0;
 
   private currentYaw = 0;
+  private halfY = 0.45;
+  private throttleSmooth = 0;
+  private shiftTimer = 0;
+  private lastGearIdx = 0;
+  private expectedHorizSpeed = 0;
+  private pendingImpact = 0;
+  private active = false;
 
-  constructor(initialPosition: THREE.Vector3) {
+  constructor(initialPosition: THREE.Vector3, spec: CarSpec = CAR_SPECS[0]) {
     this.physics = PhysicsWorld.getInstance();
-    this.initBody(initialPosition);
+    this.initBody(initialPosition, spec);
   }
 
-  private initBody(pos: THREE.Vector3) {
+  private initBody(pos: THREE.Vector3, spec: CarSpec) {
     if (!this.physics.isReady) return;
+    this.halfY = spec.halfExtents[1];
 
-    // 1. Dynamic Rigid Body for the Vehicle Chassis
     const bodyDesc = this.physics.RAPIER.RigidBodyDesc.dynamic()
-      .setTranslation(pos.x, pos.y + 0.55, pos.z)
-      .setLinearDamping(0.3)
-      .setAngularDamping(2.0);
+      .setTranslation(pos.x, pos.y + this.halfY + 0.02, pos.z)
+      .setLinearDamping(0.0)
+      .setAngularDamping(4.0)
+      .setCcdEnabled(true); // 60+ m/s would otherwise tunnel through thin walls
 
-    // Lock pitch and roll so the sports car stays upright on roads/curbs while allowing yaw turning
+    // Only yaw is free: the car stays upright, steering is driven by us
     bodyDesc.enabledRotations(false, true, false);
-
     this.body = this.physics.world.createRigidBody(bodyDesc);
-
-    // 2. Box Collider for the sports car body (2.2m wide, 0.9m high, 4.4m long)
-    const colliderDesc = this.physics.RAPIER.ColliderDesc.cuboid(1.1, 0.45, 2.2)
-      .setFriction(0.6)
-      .setRestitution(0.12)
-      .setMass(1350);
-
-    this.collider = this.physics.world.createCollider(colliderDesc, this.body);
-    this.currentYaw = 0;
+    this.createCollider(spec);
+    this.applySpec(spec);
+    this.setActive(false);
   }
 
-  /**
-   * Updates physics simulation with driving inputs
-   */
+  private createCollider(spec: CarSpec) {
+    if (this.collider) {
+      this.physics.world.removeCollider(this.collider, true);
+    }
+    const [hx, hy, hz] = spec.halfExtents;
+    const desc = this.physics.RAPIER.ColliderDesc.cuboid(hx, hy, hz)
+      // Tyre friction is modelled by us (grip/drag); the contact solver must not add its own,
+      // otherwise the ground silently eats ~4 m/s^2 and walls grab the car.
+      .setFriction(0)
+      .setFrictionCombineRule(this.physics.RAPIER.CoefficientCombineRule.Min)
+      .setRestitution(0.1)
+      .setMass(spec.mass);
+    this.collider = this.physics.world.createCollider(desc, this.body);
+    this.halfY = hy;
+  }
+
+  /** Switch handling & collision shape to another car's specification */
+  public applySpec(spec: CarSpec) {
+    this.spec = spec;
+    this.maxSpeed = spec.maxSpeed;
+    this.boostSpeed = spec.boostSpeed;
+    if (this.body) this.createCollider(spec);
+    this.throttleSmooth = 0;
+    this.driftAngle = 0;
+    this.driftPoints = 0;
+    this.driftComboMultiplier = 1;
+  }
+
+  /** The single dynamic body is only simulated while someone is driving */
+  public setActive(active: boolean) {
+    this.active = active;
+    if (this.body) this.body.setEnabled(active);
+  }
+
+  /** Returns (and clears) the size of the last crash in m/s of lost speed */
+  public consumeImpact(): number {
+    const v = this.pendingImpact;
+    this.pendingImpact = 0;
+    return v;
+  }
+
   public update(
     delta: number,
-    throttle: number, // 1 = gas, -1 = brake/reverse, 0 = coast
+    throttleInput: number, // 1 = gas, -1 = brake/reverse, 0 = coast
     steerInput: number, // -1 = left, 1 = right
     handbrake: boolean,
     targetGroup: THREE.Group,
     boostInput: boolean = false
   ) {
-    if (!this.physics.isReady || !this.body) return;
+    if (!this.physics.isReady || !this.body || !this.active) return;
 
-    // Clamp delta time to eliminate tab-switch physics instability
     const dt = Math.min(delta, 0.05);
+    const s = this.spec;
 
-    // 0. Nitro / Boost State & Progressive Gear-based Acceleration
-    this.isBoosting = boostInput && throttle > 0;
-    const currentTopSpeed = this.isBoosting ? this.boostSpeed : this.maxSpeed;
-
-    // Fast, exhilarating supercar acceleration with smooth progressive gear scaling
-    const speedRatio = Math.min(1.0, Math.max(0, this.speed / this.maxSpeed));
-    const gearTaper = 1.0 - Math.pow(speedRatio, 2.0) * 0.30;
-    const progressiveAccel = this.acceleration * gearTaper;
-    const currentAccel = this.isBoosting ? this.boostAccel : progressiveAccel;
-
-    // 1. Steering calculation (Left arrow steerInput=-1 turns Left, Right arrow steerInput=+1 turns Right)
-    if (steerInput !== 0) {
-      this.steerAngle = THREE.MathUtils.lerp(
-        this.steerAngle,
-        -steerInput * this.maxSteerAngle,
-        dt * this.steerSpeed
-      );
-    } else {
-      this.steerAngle = THREE.MathUtils.lerp(this.steerAngle, 0, dt * 8.0);
-    }
-
-    // 2. Get current linear velocity from Rapier with NaN protection
-    const rawLinvel = this.body.linvel();
-    const linvel = {
-      x: Number.isFinite(rawLinvel?.x) ? rawLinvel.x : 0,
-      y: Number.isFinite(rawLinvel?.y) ? rawLinvel.y : 0,
-      z: Number.isFinite(rawLinvel?.z) ? rawLinvel.z : 0,
-    };
+    // ---- read post-collision velocity ---------------------------------------------------
+    const raw = this.body.linvel();
+    let vx = Number.isFinite(raw.x) ? raw.x : 0;
+    let vy = Number.isFinite(raw.y) ? raw.y : 0;
+    let vz = Number.isFinite(raw.z) ? raw.z : 0;
     if (!Number.isFinite(this.currentYaw)) this.currentYaw = 0;
 
-    const forwardVec = new THREE.Vector3(0, 0, 1).applyAxisAngle(
-      THREE.Object3D.DEFAULT_UP,
-      this.currentYaw
-    );
-    const rightVec = new THREE.Vector3(1, 0, 0).applyAxisAngle(
-      THREE.Object3D.DEFAULT_UP,
-      this.currentYaw
-    );
+    // crash detection: how much horizontal speed did the world take away from us?
+    const horiz = Math.hypot(vx, vz);
+    const lost = this.expectedHorizSpeed - horiz;
+    if (lost > 7) this.pendingImpact = Math.max(this.pendingImpact, lost);
 
-    // Forward and lateral speed components
-    let currentForwardSpeed = linvel.x * forwardVec.x + linvel.z * forwardVec.z;
-    if (!Number.isFinite(currentForwardSpeed)) currentForwardSpeed = 0;
-    let currentLateralSpeed = linvel.x * rightVec.x + linvel.z * rightVec.z;
-    if (!Number.isFinite(currentLateralSpeed)) currentLateralSpeed = 0;
-    this.speed = currentForwardSpeed;
+    // ---- frame & current speeds ---------------------------------------------------------
+    let fx = Math.sin(this.currentYaw);
+    let fz = Math.cos(this.currentYaw);
+    let vFwd = vx * fx + vz * fz;
 
-    // 3. Acceleration / Braking Forces
-    let targetForwardSpeed = currentForwardSpeed;
+    // ---- pedals -------------------------------------------------------------------------
+    this.isBoosting = boostInput && throttleInput > 0 && vFwd > -1;
+    const topSpeed = this.isBoosting ? s.boostSpeed : s.maxSpeed;
 
-    if (throttle > 0) {
-      targetForwardSpeed += currentAccel * dt;
-      if (targetForwardSpeed > currentTopSpeed) targetForwardSpeed = currentTopSpeed;
-    } else if (throttle < 0) {
-      if (currentForwardSpeed > 1.0) {
-        targetForwardSpeed = Math.max(0, currentForwardSpeed - this.brakeForce * dt);
-      } else {
-        // Responsive reverse torque to easily back out of wall collisions
-        targetForwardSpeed = Math.max(this.reverseMaxSpeed, currentForwardSpeed - this.acceleration * dt);
+    // throttle pedal ramps in (no instant jolt) and releases faster
+    const wantThrottle = Math.max(0, throttleInput);
+    const ramp = wantThrottle > this.throttleSmooth ? 5.0 : 9.0;
+    this.throttleSmooth += (wantThrottle - this.throttleSmooth) * Math.min(1, ramp * dt);
+
+    // ---- steering -----------------------------------------------------------------------
+    const speedAbs = Math.abs(vFwd);
+    // high speed => smaller wheel angle available (speed sensitive steering)
+    const steerLimit = s.maxSteer / (1 + Math.pow(speedAbs / 32, 2));
+    const targetSteer = -steerInput * steerLimit;
+    const steerRate = steerInput !== 0 ? 7.5 : 10.0;
+    this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, steerRate * dt);
+
+    // ---- drift state --------------------------------------------------------------------
+    const lateralNow = vx * fz - vz * fx; // along "left" axis (cos yaw, -sin yaw) is vx*fz - vz*fx
+    const slipDeg = (Math.atan2(Math.abs(lateralNow), Math.max(2.5, speedAbs)) * 180) / Math.PI;
+    const startDrift = handbrake && speedAbs > 7 && Math.abs(steerInput) > 0.1;
+    const keepDrift = this.isDrifting && (handbrake || slipDeg > 14) && speedAbs > 5;
+    this.isDrifting = startDrift || keepDrift;
+
+    // ---- yaw rate (bicycle model) -------------------------------------------------------
+    const steerSpeed = speedAbs < 1.5 ? (throttleInput !== 0 ? 1.5 * Math.sign(throttleInput || 1) : vFwd) : vFwd;
+    let yawRate = (steerSpeed * Math.tan(this.steerAngle)) / s.wheelbase;
+    if (this.isDrifting) {
+      // rear steps out: more rotation, but capped so the car slides instead of spinning like a top
+      yawRate = THREE.MathUtils.clamp(yawRate * 1.5, -2.1, 2.1);
+      // Counter-steer assist: the further the tail hangs out, the less the car may rotate into the
+      // slide (keeps drifts controllable on a keyboard instead of ending in a spin)
+      const slipRad = Math.atan2(Math.abs(lateralNow), Math.max(2.5, speedAbs));
+      const intoSlide = Math.sign(yawRate) === -Math.sign(lateralNow);
+      if (intoSlide) {
+        const over = (slipRad - 0.6) / 0.25; // 34 deg: start easing, ~48 deg: no more rotation
+        yawRate *= THREE.MathUtils.clamp(1 - over, 0, 1);
       }
     } else {
-      // Natural rolling resistance and air drag
-      const drag = this.dragCoeff * currentForwardSpeed * Math.abs(currentForwardSpeed) + 3.0;
-      if (currentForwardSpeed > 0) {
-        targetForwardSpeed = Math.max(0, currentForwardSpeed - drag * dt);
-      } else if (currentForwardSpeed < 0) {
-        targetForwardSpeed = Math.min(0, currentForwardSpeed + drag * dt);
-      }
+      const maxLat = s.grip * 1.7; // m/s^2 the tyres can hold
+      const maxYaw = maxLat / Math.max(speedAbs, 1);
+      yawRate = THREE.MathUtils.clamp(yawRate, -maxYaw, maxYaw);
     }
-    if (!Number.isFinite(targetForwardSpeed)) targetForwardSpeed = 0;
+    this.currentYaw += yawRate * dt;
 
-    // 4. Refined Drift Mechanics:
-    // Handbrake + Steering at speed activates power drift, maintaining high forward slide velocity while allowing progressive slip angle up to 55 degrees
-    const isInitiatingDrift = handbrake && Math.abs(currentForwardSpeed) > 5.5 && Math.abs(steerInput) > 0.12;
-    const isContinuingDrift = this.isDrifting && (handbrake || Math.abs(steerInput) > 0.3) && Math.abs(currentForwardSpeed) > 4.5;
-    this.isDrifting = isInitiatingDrift || isContinuingDrift;
+    // new frame after yawing
+    fx = Math.sin(this.currentYaw);
+    fz = Math.cos(this.currentYaw);
+    const lx = fz; // left axis = (cos yaw, 0, -sin yaw)
+    const lz = -fx;
+    vFwd = vx * fx + vz * fz;
+    let vLat = vx * lx + vz * lz;
 
-    let newLateralSpeed = 0;
+    // ---- longitudinal -------------------------------------------------------------------
+    const ratio = THREE.MathUtils.clamp(Math.max(0, vFwd) / topSpeed, 0, 1.2);
+    const gearsF = s.gears;
+    const gearPos = Math.min(gearsF - 0.001, ratio * gearsF);
+    const gearIdx = Math.floor(gearPos);
+    const gearFrac = gearPos - gearIdx;
+    if (gearIdx > this.lastGearIdx && throttleInput > 0) this.shiftTimer = 0.13;
+    this.lastGearIdx = gearIdx;
+    this.shiftTimer = Math.max(0, this.shiftTimer - dt);
+    this.gear = gearIdx + 1;
+    this.rpm = THREE.MathUtils.lerp(this.rpm, 0.28 + 0.62 * gearFrac + this.throttleSmooth * 0.1, Math.min(1, dt * 12));
+
+    let accel = 0;
+    if (throttleInput > 0) {
+      if (vFwd < -1) {
+        accel = s.brakeDecel; // fighting reverse momentum
+      } else {
+        const peak = this.isBoosting ? s.boostAccel : s.peakAccel;
+        const curve = Math.max(0, 1 - Math.pow(ratio, 2.2));
+        const shiftCut = this.shiftTimer > 0 ? 0.25 : 1;
+        // slight torque dip at the end of each gear gives the sawtooth "pull" of a gearbox
+        const gearPull = 0.88 + 0.12 * (1 - gearFrac);
+        accel = peak * curve * gearPull * shiftCut * this.throttleSmooth;
+        if (vFwd > topSpeed) accel = -4; // coming off nitro
+      }
+    } else if (throttleInput < 0) {
+      if (vFwd > 1) {
+        accel = -s.brakeDecel;
+      } else {
+        // reverse
+        const rr = Math.max(0, 1 - Math.abs(vFwd) / s.reverseMax);
+        accel = -s.peakAccel * 0.55 * rr;
+      }
+    } else {
+      // coasting: rolling resistance + engine braking + aero drag
+      const resist = 1.1 + 0.0011 * vFwd * vFwd;
+      accel = -Math.sign(vFwd) * Math.min(Math.abs(vFwd) / Math.max(dt, 1e-3), resist);
+    }
+
+    let newFwd = vFwd + accel * dt;
+    // a brake must never flip the direction of travel
+    if (throttleInput < 0 && vFwd > 0 && newFwd < 0) newFwd = 0;
+    if (throttleInput > 0 && vFwd < 0 && newFwd > 0 && accel > 0 && vFwd < -1) newFwd = 0;
+
+    if (handbrake) {
+      // rear brakes lock: strong longitudinal decel, gentler while sliding with the wheel turned
+      const hb = this.isDrifting ? 0.35 : 7.0;
+      newFwd *= Math.max(0, 1 - hb * dt);
+    }
+
+    // ---- lateral grip -------------------------------------------------------------------
+    const speedGrip = 1 - 0.3 * Math.min(1, speedAbs / s.maxSpeed);
+    const gripNow = (this.isDrifting || handbrake ? s.driftGrip : s.grip) * speedGrip;
+    // friction is a force, not a spring: cap how much sideways speed the tyres can remove per frame
+    const maxLatDecel = this.isDrifting || handbrake ? s.driftGrip * 3.4 : s.grip * 2.2;
+    const latCap = maxLatDecel * dt;
+    const latDecay = THREE.MathUtils.clamp(vLat * (1 - Math.exp(-gripNow * dt)), -latCap, latCap);
+    vLat -= latDecay;
+
+    // ---- drift scoring ------------------------------------------------------------------
     if (this.isDrifting) {
       this.driftTimer += dt;
-      // Maintain high forward slide velocity during power drift (minimal speed bleed, powerslide maintains forward momentum)
-      const forwardBleedRate = throttle > 0 ? 0.06 : (handbrake ? 0.32 : 0.14);
-      targetForwardSpeed *= Math.max(0.85, 1.0 - forwardBleedRate * dt);
-
-      // Low lateral grip allows progressive sideways slip
-      const targetSlipVelocity = -steerInput * Math.min(24.0, Math.abs(currentForwardSpeed) * 0.48);
-      newLateralSpeed = THREE.MathUtils.lerp(
-        currentLateralSpeed,
-        targetSlipVelocity,
-        Math.min(1.0, this.driftGrip * dt)
-      );
-
-      // Progressive slip angle up to 55 degrees
-      const rawSlipAngle = Math.atan2(Math.abs(newLateralSpeed), Math.max(2.5, Math.abs(currentForwardSpeed))) * (180 / Math.PI);
-      this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, Math.min(55, rawSlipAngle * 1.4), dt * 8.0);
-
-      // Yield drift points and combo multiplier
+      const slip = (Math.atan2(Math.abs(vLat), Math.max(2.5, Math.abs(newFwd))) * 180) / Math.PI;
+      this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, Math.min(55, slip * 1.3), Math.min(1, dt * 8));
       if (this.driftAngle > 8) {
-        const pointsIncrement = this.driftAngle * Math.abs(currentForwardSpeed) * dt * 2.8 * this.driftComboMultiplier;
-        this.driftPoints += Math.round(pointsIncrement);
+        this.driftPoints += Math.round(this.driftAngle * Math.abs(newFwd) * dt * 2.8 * this.driftComboMultiplier);
         this.driftComboMultiplier = Math.min(5.0, 1.0 + this.driftTimer * 0.55);
       }
     } else {
       this.driftTimer = 0;
       this.driftComboMultiplier = 1.0;
-      this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, 0, dt * 10.0);
-      if (handbrake) {
-        // Stationary handbrake braking
-        targetForwardSpeed *= Math.max(0, 1 - 6.0 * dt);
-      }
-      newLateralSpeed = THREE.MathUtils.lerp(currentLateralSpeed, 0, Math.min(1.0, this.lateralGrip * dt));
+      this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, 0, Math.min(1, dt * 10));
     }
 
-    // 5. Angular steering yaw (allows low-speed turning to easily maneuver away from walls)
-    const effectiveSpeed = Math.abs(currentForwardSpeed);
-    if (effectiveSpeed > 0.05 || steerInput !== 0) {
-      const yawMultiplier = this.isDrifting ? 3.8 : 2.5;
-      const speedSteerFactor = Math.max(0.35, Math.min(1.0, effectiveSpeed / 10.0));
-      const reverseInvert = currentForwardSpeed < -0.2 ? -1.0 : 1.0;
-      const turnRate = speedSteerFactor * this.steerAngle * yawMultiplier * reverseInvert;
-      this.currentYaw += turnRate * dt;
-
-      const q = new this.physics.RAPIER.Quaternion(
-        0,
-        Math.sin(this.currentYaw / 2),
-        0,
-        Math.cos(this.currentYaw / 2)
-      );
-      this.body.setRotation(q, true);
+    // ---- write back ---------------------------------------------------------------------
+    let nvx = fx * newFwd + lx * vLat;
+    let nvz = fz * newFwd + lz * vLat;
+    if (!Number.isFinite(nvx) || !Number.isFinite(nvz)) {
+      nvx = 0;
+      nvz = 0;
+      newFwd = 0;
     }
+    vy = THREE.MathUtils.clamp(vy, -25, 25);
+    this.body.setLinvel({ x: nvx, y: vy, z: nvz }, true);
+    this.body.setRotation(
+      new this.physics.RAPIER.Quaternion(0, Math.sin(this.currentYaw / 2), 0, Math.cos(this.currentYaw / 2)),
+      true
+    );
+    this.expectedHorizSpeed = Math.hypot(nvx, nvz);
+    this.speed = newFwd;
 
-    // 6. Combine updated forward and lateral velocity vectors with strict NaN protection
-    const safeTargetSpeed = Number.isFinite(targetForwardSpeed) ? targetForwardSpeed : 0;
-    const safeLateralSpeed = Number.isFinite(newLateralSpeed) ? newLateralSpeed : 0;
-
-    const newVelocityX = forwardVec.x * safeTargetSpeed + rightVec.x * safeLateralSpeed;
-    const newVelocityZ = forwardVec.z * safeTargetSpeed + rightVec.z * safeLateralSpeed;
-
-    const safeVX = Number.isFinite(newVelocityX) ? newVelocityX : 0;
-    const safeVY = Number.isFinite(linvel.y) ? Math.max(-25, Math.min(25, linvel.y)) : 0;
-    const safeVZ = Number.isFinite(newVelocityZ) ? newVelocityZ : 0;
-
-    // Preserve vertical velocity (gravity, curb jumps)
-    this.body.setLinvel({ x: safeVX, y: safeVY, z: safeVZ }, true);
-
-    // 7. Sync Rapier transform back to Three.js vehicle mesh
+    // ---- sync mesh ----------------------------------------------------------------------
     const pos = this.body.translation();
     if (Number.isFinite(pos.x) && Number.isFinite(pos.y) && Number.isFinite(pos.z)) {
-      targetGroup.position.set(pos.x, Math.max(0, pos.y - 0.55), pos.z);
+      targetGroup.position.set(pos.x, Math.max(0, pos.y - this.halfY - 0.02), pos.z);
     }
-    if (Number.isFinite(this.currentYaw)) {
-      targetGroup.rotation.y = this.currentYaw;
-    }
+    targetGroup.rotation.y = this.currentYaw;
 
-    // Apply dynamic chassis roll during sharp turns & drifts
-    const rollFactor = this.isDrifting ? 0.18 : 0.12;
-    const rollAngle = -this.steerAngle * (this.speed / this.maxSpeed) * rollFactor;
-    if (Number.isFinite(rollAngle)) {
-      targetGroup.rotation.z = rollAngle;
-    }
+    // body roll into corners (centrifugal) + slight pitch under accel/brake
+    const rollTarget = THREE.MathUtils.clamp(-yawRate * vFwd * 0.012, -0.12, 0.12);
+    targetGroup.rotation.z += (rollTarget - targetGroup.rotation.z) * Math.min(1, dt * 8);
+    const pitchTarget = THREE.MathUtils.clamp(-accel * 0.0035, -0.05, 0.05);
+    targetGroup.rotation.x += (pitchTarget - targetGroup.rotation.x) * Math.min(1, dt * 6);
   }
 
   public setPosition(x: number, y: number, z: number, yaw: number = 0) {
-    if (this.body) {
-      this.body.setTranslation({ x, y: y + 0.55, z }, true);
-      this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
-      this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
-      this.currentYaw = yaw;
-      const q = new this.physics.RAPIER.Quaternion(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2));
-      this.body.setRotation(q, true);
-      this.speed = 0;
-    }
+    if (!this.body) return;
+    this.body.setTranslation({ x, y: y + this.halfY + 0.02, z }, true);
+    this.body.setLinvel({ x: 0, y: 0, z: 0 }, true);
+    this.body.setAngvel({ x: 0, y: 0, z: 0 }, true);
+    this.currentYaw = yaw;
+    this.body.setRotation(new this.physics.RAPIER.Quaternion(0, Math.sin(yaw / 2), 0, Math.cos(yaw / 2)), true);
+    this.speed = 0;
+    this.throttleSmooth = 0;
+    this.expectedHorizSpeed = 0;
+    this.pendingImpact = 0;
+    this.shiftTimer = 0;
+    this.lastGearIdx = 0;
   }
 
   public destroy() {

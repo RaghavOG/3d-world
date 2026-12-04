@@ -10,6 +10,8 @@ import { WorldRoadLane } from './traffic/TrafficVehicle';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CollisionSystem } from './physics/CollisionSystem';
 import { VehiclePhysics } from './physics/VehiclePhysics';
+import { CAR_SPECS, CarSpec } from './physics/CarSpecs';
+import type RAPIER from '@dimforge/rapier3d-compat';
 import { PlayerPhysics } from './physics/PlayerPhysics';
 import { NPCManager, WorldNPC } from './NPCManager';
 
@@ -59,7 +61,12 @@ export class LoungeWorld {
   public verticalVelocity = 0;
 
   // Driveable Sports Car & Physics
+  /** Currently relevant car: the one being driven, otherwise the nearest one */
   public playerCar!: VoxelVehicle;
+  public activeSpec: CarSpec = CAR_SPECS[0];
+  public cars: { car: VoxelVehicle; spec: CarSpec; parkedBody: RAPIER.RigidBody | null }[] = [];
+  public nearCarName = '';
+  public readonly carEnterRange = 5.5;
   public vehiclePhysics!: VehiclePhysics;
   public playerPhysics!: PlayerPhysics;
   public isDriving = false;
@@ -88,7 +95,7 @@ export class LoungeWorld {
   public currentNearbyStation: StationData | null = null;
   public onProximityChange?: (station: StationData | null) => void;
   public onDrivingChange?: (isDriving: boolean) => void;
-  public onCarProximityChange?: (near: boolean) => void;
+  public onCarProximityChange?: (near: boolean, carName?: string) => void;
   public onTimeChange?: (hours: number, isNight: boolean) => void;
   public npcManager!: NPCManager;
   public onNpcChange?: (npc: WorldNPC | null) => void;
@@ -231,9 +238,16 @@ export class LoungeWorld {
 
     // Initialize Rapier 3D physics engine and static collision systems asynchronously
     PhysicsWorld.getInstance().init().then(() => {
-      CollisionSystem.getInstance().initWorldColliders();
-      this.vehiclePhysics = new VehiclePhysics(this.playerCar.group.position);
+      const collisions = CollisionSystem.getInstance();
+      collisions.initWorldColliders();
+      this.stations.forEach((st) => {
+        collisions.registerStation(st.id, st.position.x, st.position.z, st.id === 'wwe-fighters' ? 'cylinder' : 'box');
+      });
+      this.vehiclePhysics = new VehiclePhysics(this.cars[0].car.group.position, this.cars[0].spec);
       this.playerPhysics = new PlayerPhysics(this.playerPosition);
+      this.cars.forEach((c) => this.parkCar(c));
+      // Chunks streamed in before Rapier finished loading have no colliders yet - rebuild them
+      this.chunkManager.refreshChunksWithAssets();
       this.chunkManager.updatePlayerPosition(this.playerPosition.x, this.playerPosition.z, 0, 0);
     });
 
@@ -267,13 +281,20 @@ export class LoungeWorld {
         loader.loadRoadsterWheel(),
       ]);
       if (roadsterBody && roadsterWheel && roadsterBody.children.length > 0) {
-        this.playerCar.setRoadsterModel(roadsterBody, roadsterWheel);
+        this.cars[0].car.setRoadsterModel(roadsterBody, roadsterWheel);
       } else {
         const carGlb = loader.cloneModel(ASSET_KEYS.SEDAN_SPORTS);
         if (carGlb) {
-          this.playerCar.setCustomModel(carGlb);
+          this.cars[0].car.setCustomModel(carGlb);
         }
       }
+
+      // 2b. Mount GLB bodies on the other cars of the garage
+      this.cars.forEach((entry) => {
+        if (!entry.spec.modelKey) return;
+        const glb = loader.cloneModel(entry.spec.modelKey);
+        if (glb) entry.car.setCustomModel(glb, entry.spec.modelLength ?? 4.5);
+      });
 
       // Preload roadside verge markers
       await loader.loadVergeMarker();
@@ -517,16 +538,31 @@ export class LoungeWorld {
     this.scene.add(this.avatar.group);
 
     // Park sports car on the scenic roadside shoulder beside the player
-    this.playerCar = new VoxelVehicle(0x00f0ff);
-    this.playerCar.group.position.set(3.6, 0, 160.0);
-    this.playerCar.group.rotation.set(0, 0, 0);
-    this.scene.add(this.playerCar.group);
+    // A small garage of four cars parked in a row beside the spawn point
+    const garage: { x: number; z: number }[] = [
+      { x: 3.6, z: 160 },
+      { x: 3.6, z: 168 },
+      { x: -3.6, z: 160 },
+      { x: -3.6, z: 168 },
+    ];
+    this.cars = CAR_SPECS.map((spec, i) => {
+      const car = new VoxelVehicle(spec.color);
+      car.maxSpeed = spec.maxSpeed;
+      car.group.position.set(garage[i].x, 0, garage[i].z);
+      car.group.rotation.order = 'YXZ';
+      car.group.rotation.set(0, 0, 0);
+      this.scene.add(car.group);
+      return { car, spec, parkedBody: null };
+    });
+    this.playerCar = this.cars[0].car;
+    this.activeSpec = this.cars[0].spec;
 
     const ringGeo = new THREE.RingGeometry(2.4, 2.7, 32);
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
     this.carProximityRing = new THREE.Mesh(ringGeo, ringMat);
     this.carProximityRing.rotation.x = -Math.PI / 2;
     this.carProximityRing.position.set(3.6, 0.04, 160.0);
+    this.carProximityRing.visible = false;
     this.scene.add(this.carProximityRing);
 
     // Initialize cinematic 3/4 title screen camera framing on very first frame
@@ -1051,23 +1087,62 @@ export class LoungeWorld {
     });
   }
 
+  /** Gives a parked car a static collider matching its pose so nobody walks through it */
+  private parkCar(entry: { car: VoxelVehicle; spec: CarSpec; parkedBody: RAPIER.RigidBody | null }) {
+    const physics = PhysicsWorld.getInstance();
+    if (!physics.isReady) return;
+    if (entry.parkedBody) physics.removeRigidBody(entry.parkedBody);
+    const [hx, hy, hz] = entry.spec.halfExtents;
+    const g = entry.car.group;
+    entry.parkedBody = physics.createStaticBox(g.position.x, hy, g.position.z, hx * 2, hy * 2, hz * 2, g.rotation.y);
+  }
+
+  private unparkCar(entry: { parkedBody: RAPIER.RigidBody | null }) {
+    if (entry.parkedBody) {
+      PhysicsWorld.getInstance().removeRigidBody(entry.parkedBody);
+      entry.parkedBody = null;
+    }
+  }
+
+  /** Nearest car within reach of the on-foot player (null when none is close enough) */
+  public findNearestCar(maxRange: number = this.carEnterRange) {
+    let best: (typeof this.cars)[number] | null = null;
+    let bestDist = maxRange;
+    for (const entry of this.cars) {
+      const d = this.playerPosition.distanceTo(entry.car.group.position);
+      if (d < bestDist) {
+        bestDist = d;
+        best = entry;
+      }
+    }
+    return best;
+  }
+
   public toggleDriveMode() {
     if (this.isDriving) {
       this.isDriving = false;
       this.isAutodrive = false;
       this.activeAutodriveLane = null;
       soundEngine.stopCarEngine();
+      soundEngine.setTireScreech(false);
       this.avatar.setSittingPose(false);
       this.scene.add(this.avatar.group);
 
       // Rotate vehicle exit offset by vehicle yaw so player always exits to the driver side
       const carYaw = this.playerCar.group.rotation.y;
-      const localExit = new THREE.Vector3(-2.2, 0, 0).applyAxisAngle(
+      const localExit = new THREE.Vector3(-2.4, 0, 0).applyAxisAngle(
         THREE.Object3D.DEFAULT_UP,
         carYaw
       );
       const exitPos = this.playerCar.group.position.clone().add(localExit);
       exitPos.y = 0; // Snap cleanly to ground surface
+
+      // Car becomes a solid parked object again at the exact pose it stopped in
+      this.playerCar.group.rotation.x = 0;
+      this.playerCar.group.rotation.z = 0;
+      this.vehiclePhysics?.setActive(false);
+      const entry = this.cars.find((c) => c.car === this.playerCar);
+      if (entry) this.parkCar(entry);
 
       this.playerPosition.copy(exitPos);
       this.avatar.group.position.copy(this.playerPosition);
@@ -1081,6 +1156,7 @@ export class LoungeWorld {
       this.keys.left = false;
       this.keys.right = false;
       this.keys.jump = false;
+      this.keys.handbrake = false;
       this.virtualJoystick.x = 0;
       this.virtualJoystick.y = 0;
 
@@ -1090,18 +1166,38 @@ export class LoungeWorld {
       }
 
       if (this.onDrivingChange) this.onDrivingChange(false);
+      this.checkProximity();
     } else {
+      // Only possible when standing next to a car
+      const target = this.findNearestCar();
+      if (!target) {
+        soundEngine.playThud(0.05, 220);
+        return;
+      }
+
+      this.playerCar = target.car;
+      this.activeSpec = target.spec;
       this.isDriving = true;
+      this.nearCarName = '';
+      if (this.isNearCar) {
+        this.isNearCar = false;
+        if (this.onCarProximityChange) this.onCarProximityChange(false);
+      }
+
       soundEngine.startCarEngine();
       this.avatar.setSittingPose(true);
       this.avatar.group.rotation.set(0, 0, 0);
       this.avatar.group.position.set(0, 0.28, -0.15);
       this.playerCar.group.add(this.avatar.group);
 
+      this.unparkCar(target);
       if (this.vehiclePhysics) {
         const carPos = this.playerCar.group.position;
+        this.vehiclePhysics.applySpec(target.spec);
+        this.vehiclePhysics.setActive(true);
         this.vehiclePhysics.setPosition(carPos.x, carPos.y, carPos.z, this.playerCar.group.rotation.y);
       }
+      this.playerCar.maxSpeed = target.spec.maxSpeed;
 
       if (this.onDrivingChange) this.onDrivingChange(true);
     }
@@ -1551,8 +1647,11 @@ export class LoungeWorld {
     this.npcManager?.update(delta, activePos, this.camera.position);
 
     if (this.carProximityRing) {
-      this.carProximityRing.visible = !this.isDriving;
-      if (!this.isDriving) {
+      // The ring only appears under the car you could actually get into
+      this.carProximityRing.visible = !this.isDriving && this.isNearCar;
+      if (this.carProximityRing.visible) {
+        this.carProximityRing.position.set(this.playerCar.group.position.x, 0.04, this.playerCar.group.position.z);
+        this.carProximityRing.rotation.z = this.playerCar.group.rotation.y;
         const scale = 1.0 + Math.sin(Date.now() * 0.005) * 0.1;
         this.carProximityRing.scale.set(scale, scale, 1);
       }
@@ -1598,6 +1697,8 @@ export class LoungeWorld {
         : this.vehiclePhysics.maxSpeed;
       this.playerCar.updateWheelVisuals(delta, this.vehiclePhysics.speed, this.vehiclePhysics.steerAngle);
       this.playerCar.updateDriftSmoke(delta, this.vehiclePhysics.isDrifting);
+      const crash = this.vehiclePhysics.consumeImpact();
+      if (crash > 0) soundEngine.playThud(Math.min(0.5, 0.12 + crash * 0.012), 70 + Math.min(60, crash * 2));
       this.playerCar.setBrakingState(throttle < 0 || this.keys.handbrake);
     } else {
       this.playerCar.update(delta, throttle, steer, this.keys.handbrake);
@@ -1626,9 +1727,6 @@ export class LoungeWorld {
       speedX,
       speedZ
     );
-
-    this.carProximityRing.position.copy(this.playerCar.group.position);
-    this.carProximityRing.position.y = 0.04;
 
     const carPos = this.playerCar.group.position;
     const carRot = this.playerCar.group.rotation.y;
@@ -1720,11 +1818,17 @@ export class LoungeWorld {
     const checkPos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
 
     if (!this.isDriving) {
-      const carDist = this.playerPosition.distanceTo(this.playerCar.group.position);
-      const nearCar = carDist < 6.5;
-      if (nearCar !== this.isNearCar) {
+      const nearest = this.findNearestCar();
+      const nearCar = nearest !== null;
+      const name = nearest ? nearest.spec.name : '';
+      if (nearest) {
+        this.playerCar = nearest.car;
+        this.activeSpec = nearest.spec;
+      }
+      if (nearCar !== this.isNearCar || name !== this.nearCarName) {
         this.isNearCar = nearCar;
-        if (this.onCarProximityChange) this.onCarProximityChange(nearCar);
+        this.nearCarName = name;
+        if (this.onCarProximityChange) this.onCarProximityChange(nearCar, name);
       }
     }
 

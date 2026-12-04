@@ -304,7 +304,7 @@ export class VoxelVehicle {
   /**
    * Mount a realistic Kenney GLB vehicle model onto this physics controller
    */
-  public setCustomModel(model: THREE.Group) {
+  public setCustomModel(model: THREE.Group, targetLength: number = 4.4) {
     if (this.roadsterGroup) return; // Keep high-fidelity roadster if already mounted
     if (this.customModel) {
       this.group.remove(this.customModel);
@@ -318,10 +318,19 @@ export class VoxelVehicle {
       wm.visible = false;
     });
 
-    // Scale and orient the Kenney car model (Kenney vehicles point -Z, so rotate to face +Z)
-    this.customModel.scale.set(1.4, 1.4, 1.4);
-    this.customModel.rotation.y = Math.PI;
+    // Kenney vehicles point -Z: rotate to face +Z, normalise length and sit the tyres on the ground
+    this.customModel.rotation.set(0, Math.PI, 0);
+    this.customModel.scale.set(1, 1, 1);
     this.customModel.position.set(0, 0, 0);
+    this.customModel.updateMatrixWorld(true);
+    const box = new THREE.Box3().setFromObject(this.customModel);
+    const size = box.getSize(new THREE.Vector3());
+    const k = size.z > 0.01 ? targetLength / size.z : 1.4;
+    this.customModel.scale.set(k, k, k);
+    this.customModel.updateMatrixWorld(true);
+    const fitted = new THREE.Box3().setFromObject(this.customModel);
+    const center = fitted.getCenter(new THREE.Vector3());
+    this.customModel.position.set(-center.x, -fitted.min.y, -center.z);
 
     this.group.add(this.customModel);
   }

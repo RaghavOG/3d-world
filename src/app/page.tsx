@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { Navbar } from '@/components/Navbar';
 import { WorldCanvas } from '@/components/WorldCanvas';
 import { GameCanvas } from '@/components/GameCanvas';
@@ -17,6 +17,18 @@ export default function Home() {
   const [activeGameId, setActiveGameId] = useState<GameId>('wwe-fighters');
   const [isGamesOpen, setIsGamesOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
+  // Invite links look like /?join=ABCDE and drop the visitor straight into that WWE room
+  const [joinCode, setJoinCode] = useState<string | undefined>(undefined);
+
+  useEffect(() => {
+    const code = new URLSearchParams(window.location.search).get('join');
+    if (code) {
+      setJoinCode(code);
+      window.history.replaceState(null, '', window.location.pathname);
+      setActiveGameId('wwe-fighters');
+      setViewMode('game');
+    }
+  }, []);
 
   const handleLaunchGame = (gameId: GameId) => {
     setActiveGameId(gameId);
@@ -25,6 +37,7 @@ export default function Home() {
 
   const handleReturnToLounge = () => {
     soundEngine.playThud(0.2, 160);
+    setJoinCode(undefined);
     setViewMode('world');
   };
 
@@ -66,7 +79,7 @@ export default function Home() {
 
           {/* Conditional Game Arena */}
           {activeGameId === 'wwe-fighters' ? (
-            <WWECombatCanvas />
+            <WWECombatCanvas initialJoinCode={joinCode} />
           ) : activeGameId === 'connect4-3d' ? (
             <Connect4Canvas />
           ) : (

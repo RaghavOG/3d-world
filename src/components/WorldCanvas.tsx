@@ -22,6 +22,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
   const [nearbyNpc, setNearbyNpc] = useState<WorldNPC | null>(null);
   const [isDriving, setIsDriving] = useState(false);
   const [isNearCar, setIsNearCar] = useState(false);
+  const [nearCarName, setNearCarName] = useState('');
   const [isCarMuted, setIsCarMuted] = useState(soundEngine.isCarMuted);
   const [isMobile, setIsMobile] = useState(false);
   const [isMapOpen, setIsMapOpen] = useState(false);
@@ -57,8 +58,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     world.onDrivingChange = (driving) => {
       setIsDriving(driving);
     };
-    world.onCarProximityChange = (near) => {
+    world.onCarProximityChange = (near, name) => {
       setIsNearCar(near);
+      setNearCarName(name ?? '');
     };
     world.onTimeChange = (hours, night) => {
       setTimeOfDay(hours);
@@ -187,7 +189,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-black font-black text-sm uppercase tracking-wider shadow-2xl shadow-cyan-500/30 pointer-events-auto hover:brightness-110 active:scale-95 transition-all border border-white/20"
           >
             <Car className="w-5 h-5 fill-current" />
-            <span>Enter & Drive Sports Car</span>
+            <span>Drive {nearCarName || 'Car'}</span>
             <span className="font-mono text-xs bg-black/20 px-2 py-0.5 rounded">[F]</span>
           </button>
         </div>
@@ -299,14 +301,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
 
         <button
           onClick={handleToggleCar}
-          className={`flex items-center gap-2 px-4 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
+          disabled={!isDriving && !isNearCar}
+          title={!isDriving && !isNearCar ? 'Walk up to a car to get in' : undefined}
+          className={`flex items-center gap-2 px-4 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 disabled:opacity-40 disabled:cursor-not-allowed ${
             isDriving
               ? 'bg-amber-500/20 text-amber-400 border-amber-500/40 hover:bg-amber-500/30'
               : 'bg-slate-800/80 text-slate-300 border-white/10 hover:text-white hover:bg-slate-800'
           }`}
         >
           <Car className="w-4 h-4" />
-          <span>{isDriving ? 'Exit Car [F]' : 'Drive Car [F]'}</span>
+          <span>{isDriving ? 'Exit Car [F]' : isNearCar ? 'Drive Car [F]' : 'Find a Car'}</span>
         </button>
 
         <button
@@ -462,7 +466,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
                     className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black text-xs uppercase tracking-wider shadow-2xl shadow-cyan-500/50 active:scale-90 border border-white/40 animate-pulse"
                   >
                     <Car className="w-4 h-4 fill-current" />
-                    <span>Drive Car</span>
+                    <span>Drive {nearCarName || 'Car'}</span>
                   </button>
                 )}
               </div>
@@ -509,7 +513,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
             ) : (
               <>
                 <Footprints className="w-3.5 h-3.5 text-cyan-400" />
-                <span><b>W A S D:</b> Walk • <b>Space:</b> Jump • <b>F:</b> Drive Car • <b>M:</b> City Map & Hubs • <b>T:</b> Toggle Day/Night</span>
+                <span><b>W A S D:</b> Walk • <b>Space:</b> Jump • <b>F:</b> Drive (stand next to a car) • <b>M:</b> City Map & Hubs • <b>T:</b> Toggle Day/Night</span>
               </>
             )}
           </div>

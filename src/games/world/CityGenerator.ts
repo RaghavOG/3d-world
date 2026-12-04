@@ -231,8 +231,26 @@ export class CityGenerator {
       registerWall(4.0, 9.825, 0.6, 1.4, 0.6);
 
       // 2. Main Building Structure
+      // Collider footprint defaults to the fallback box; GLB buildings use their real bounds
+      let colW = 14.0;
+      let colD = 14.0;
+      let colH = bldgHeight;
+      let colOffX = 0;
+      let colOffZ = 0;
+
       if (glbBuilding) {
         glbBuilding.scale.set(scaleBase, bldgHeight, scaleBase);
+        glbBuilding.rotation.y = 0;
+        glbBuilding.position.set(0, 0, 0);
+        glbBuilding.updateMatrixWorld(true);
+        const bounds = new THREE.Box3().setFromObject(glbBuilding);
+        if (isFinite(bounds.min.x) && bounds.max.x > bounds.min.x) {
+          colW = bounds.max.x - bounds.min.x;
+          colD = bounds.max.z - bounds.min.z;
+          colH = bounds.max.y + 0.1;
+          colOffX = (bounds.max.x + bounds.min.x) / 2;
+          colOffZ = (bounds.max.z + bounds.min.z) / 2;
+        }
         glbBuilding.rotation.y = slot.rotY;
         glbBuilding.position.set(slot.x, 0.1, slot.z);
         group.add(glbBuilding);
@@ -260,14 +278,15 @@ export class CityGenerator {
       group.add(rooftopTrim);
 
       // Register static box collider in Rapier physics world (absolute coordinates)
+      // (offset rotated into world space exactly like the walls above)
       this.collisionSystem.registerChunkBuilding(
         chunkKey,
-        chunkCenterX + slot.x,
+        chunkCenterX + slot.x + (colOffX * cos + colOffZ * sin),
         0,
-        chunkCenterZ + slot.z,
-        14.0,
-        bldgHeight,
-        14.0,
+        chunkCenterZ + slot.z + (-colOffX * sin + colOffZ * cos),
+        colW,
+        colH,
+        colD,
         slot.rotY
       );
     });
