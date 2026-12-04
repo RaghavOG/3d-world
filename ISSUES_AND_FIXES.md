@@ -4,7 +4,7 @@ This document tracks all identified issues, bug fixes, visual upgrades, and arch
 
 ---
 
-## 🎯 Active Sprint Status: Phase 15 (Post-Dismount Locomotion Restoration & Avatar Engine Overhaul)
+## 🎯 Active Sprint Status: Phase 16 (Car Garage & Physics Rewrite, Solid World, WWE Combat Overhaul & Online Play)
 
 - [x] **Issue 1: Inverted Arrow Steering (Left $\leftrightarrow$ Right Swapped)**
   - *Symptom:* Pressing the Left Arrow key turned the sports car right, and Right Arrow turned it left.
@@ -81,3 +81,20 @@ This document tracks all identified issues, bug fixes, visual upgrades, and arch
     2. Fully reset all limb rotations, positions, combat flags, and `walkTime = 0` in `setSittingPose(false)`.
     3. In `PlayerPhysics.ts`, expanded ground detection ceiling to `pos.y <= 1.45m` and `Math.abs(linvel.y) < 0.6` to accommodate sidewalks and curbs, and explicitly set `isGrounded = true` in `setPosition()`.
     4. In `LoungeWorld.ts`, snapped dismount coordinate cleanly to `exitPos.y = 0`, aligned avatar rotation to `carYaw`, cleared lingering inputs, and upgraded movement heading interpolation to shortest-arc angle difference wrapping.
+
+- [x] **Issue 13: Car Could Be Entered From Anywhere & Only One Car Existed**
+  - *Root Cause:* `toggleDriveMode()` had no proximity check.
+  - *Fix:* Enter requires a car within 5.5 m and boards the nearest of four cars; the HUD names the car and the Drive button is disabled when none is near.
+
+- [x] **Issue 14: Unrealistic Acceleration & Sticky Car Physics**
+  - *Root Cause:* 34 m/s^2 launch (0-100 in under a second), velocity overwritten each frame, and Rapier contact friction silently removing ~4 m/s^2 and grabbing walls.
+  - *Fix:* Rewrote `VehiclePhysics.ts` (gears, throttle ramp, bicycle steering, capped lateral friction, CCD, zero contact friction). Roadster now does 0-100 in 3.9 s.
+
+- [x] **Issue 15: Walking Through Houses**
+  - *Root Cause:* Chunks built before Rapier loaded had no colliders; building colliders were a fixed 14 m regardless of model size; stale invisible colliders sat at old coordinates.
+  - *Fix:* Colliders from real GLB bounds, chunk rebuild after physics init, stale colliders removed, station footprints added.
+
+- [x] **Issue 16: WWE Animations & Multiplayer**
+  - *Fix:* New jointed avatar with keyframed combat clips, impact-frame damage, AI difficulty levels, and host-authoritative WebRTC online play via room code or invite link.
+
+- [ ] **Open:** manual two-browser online test, visual check of GLB car scale, TURN server for strict networks, rewrite `tests/vehicle-physics.test.mjs`, instancing and geometry disposal for chunks.
