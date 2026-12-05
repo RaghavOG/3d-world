@@ -1,13 +1,15 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Volume2, VolumeX, Trophy, Grid, RotateCcw, Sparkles } from 'lucide-react';
+import { Volume2, VolumeX, Trophy, Grid, RotateCcw, User } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 interface NavbarProps {
   onOpenGames: () => void;
   onOpenLeaderboard: () => void;
   onResetGame: () => void;
+  onOpenNameModal: () => void;
+  playerName: string;
   currentGameTitle: string;
 }
 
@@ -15,6 +17,8 @@ export const Navbar: React.FC<NavbarProps> = ({
   onOpenGames,
   onOpenLeaderboard,
   onResetGame,
+  onOpenNameModal,
+  playerName,
   currentGameTitle,
 }) => {
   const [soundEnabled, setSoundEnabled] = useState(true);
@@ -50,6 +54,17 @@ export const Navbar: React.FC<NavbarProps> = ({
 
         {/* Right: Actions */}
         <div className="flex items-center gap-1.5 sm:gap-2 pointer-events-auto shrink-0">
+          <button
+            onClick={onOpenNameModal}
+            title="Set or change display name"
+            className="flex items-center gap-1.5 px-2 py-1 sm:px-3 sm:py-1.5 rounded-2xl bg-white/5 hover:bg-white/10 active:scale-95 transition-all backdrop-blur-md border border-white/10 text-xs font-medium text-cyan-300 shadow-md max-w-[96px] sm:max-w-[140px]"
+          >
+            <User className="w-3.5 h-3.5 shrink-0 text-cyan-400" />
+            <span className="truncate text-[11px] sm:text-xs font-semibold">
+              {playerName || 'Guest'}
+            </span>
+          </button>
+
           <button
             onClick={onResetGame}
             title="Restart Match"

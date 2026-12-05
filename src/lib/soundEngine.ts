@@ -19,6 +19,7 @@ class SoundEngine {
   private brakeAudioBuffer: AudioBuffer | null = null;
   private isLoadingAudio: boolean = false;
   private audioBuffersLoaded: boolean = false;
+  private audioLoadAttempted: boolean = false;
   private engineSourceNode: AudioBufferSourceNode | null = null;
   private engineBufferGain: GainNode | null = null;
   private lastBrakePlayTime: number = 0;
@@ -39,10 +40,14 @@ class SoundEngine {
   }
 
   private async loadAudioAssets() {
-    if (this.isLoadingAudio || this.audioBuffersLoaded) return;
-    this.initContext();
-    if (!this.ctx) return;
+    if (this.isLoadingAudio || this.audioBuffersLoaded || this.audioLoadAttempted) return;
     this.isLoadingAudio = true;
+    this.audioLoadAttempted = true;
+    this.ensureAudioContext();
+    if (!this.ctx) {
+      this.isLoadingAudio = false;
+      return;
+    }
 
     const loadBuffer = async (url: string): Promise<AudioBuffer | null> => {
       try {
@@ -125,7 +130,7 @@ class SoundEngine {
     }
   }
 
-  private initContext() {
+  private ensureAudioContext() {
     if (!this.ctx && typeof window !== 'undefined') {
       const AudioCtx = window.AudioContext || (window as unknown as { webkitAudioContext: typeof AudioContext }).webkitAudioContext;
       if (AudioCtx) {
@@ -135,7 +140,11 @@ class SoundEngine {
     if (this.ctx && this.ctx.state === 'suspended') {
       this.ctx.resume().catch(() => {});
     }
-    if (!this.audioBuffersLoaded && !this.isLoadingAudio) {
+  }
+
+  private initContext() {
+    this.ensureAudioContext();
+    if (!this.audioBuffersLoaded && !this.isLoadingAudio && !this.audioLoadAttempted) {
       this.loadAudioAssets();
     }
   }

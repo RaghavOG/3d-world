@@ -8,6 +8,7 @@ import { WWECombatCanvas } from '@/components/WWECombatCanvas';
 import { Connect4Canvas } from '@/components/Connect4Canvas';
 import { GameSelectorModal } from '@/components/GameSelectorModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
+import { NamePromptModal } from '@/components/NamePromptModal';
 import { GameId } from '@/lib/types';
 import { ArrowLeft } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
@@ -17,18 +18,42 @@ export default function Home() {
   const [activeGameId, setActiveGameId] = useState<GameId>('wwe-fighters');
   const [isGamesOpen, setIsGamesOpen] = useState(false);
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
+  const [playerName, setPlayerName] = useState('');
+  const [isNameModalOpen, setIsNameModalOpen] = useState(false);
   // Invite links look like /?join=ABCDE and drop the visitor straight into that WWE room
   const [joinCode, setJoinCode] = useState<string | undefined>(undefined);
 
   useEffect(() => {
+    const savedName = localStorage.getItem('omniplay_player_name') || '';
+    const prompted = localStorage.getItem('omniplay_name_prompted') === '1';
+    if (savedName) setPlayerName(savedName);
+
     const code = new URLSearchParams(window.location.search).get('join');
     if (code) {
       setJoinCode(code);
       window.history.replaceState(null, '', window.location.pathname);
       setActiveGameId('wwe-fighters');
       setViewMode('game');
+    } else if (!prompted) {
+      setIsNameModalOpen(true);
     }
   }, []);
+
+  const handleSaveName = (name: string) => {
+    setPlayerName(name);
+    if (name) {
+      localStorage.setItem('omniplay_player_name', name);
+    } else {
+      localStorage.removeItem('omniplay_player_name');
+    }
+    localStorage.setItem('omniplay_name_prompted', '1');
+    setIsNameModalOpen(false);
+  };
+
+  const handleSkipName = () => {
+    localStorage.setItem('omniplay_name_prompted', '1');
+    setIsNameModalOpen(false);
+  };
 
   const handleLaunchGame = (gameId: GameId) => {
     setActiveGameId(gameId);
@@ -54,6 +79,8 @@ export default function Home() {
       {/* Top Navbar */}
       <Navbar
         currentGameTitle={getGameTitle()}
+        playerName={playerName}
+        onOpenNameModal={() => setIsNameModalOpen(true)}
         onOpenGames={() => setIsGamesOpen(true)}
         onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
         onResetGame={() => {
@@ -65,7 +92,7 @@ export default function Home() {
 
       {/* Main Viewport */}
       {viewMode === 'world' ? (
-        <WorldCanvas onLaunchGame={handleLaunchGame} />
+        <WorldCanvas onLaunchGame={handleLaunchGame} playerName={playerName} />
       ) : (
         <div className="relative w-full h-full min-h-screen">
           {/* Back to 3D World Lounge Button */}
@@ -103,6 +130,13 @@ export default function Home() {
         isOpen={isLeaderboardOpen}
         onClose={() => setIsLeaderboardOpen(false)}
         currentGameTitle={getGameTitle()}
+      />
+
+      <NamePromptModal
+        isOpen={isNameModalOpen}
+        initialName={playerName}
+        onSave={handleSaveName}
+        onSkip={handleSkipName}
       />
     </main>
   );

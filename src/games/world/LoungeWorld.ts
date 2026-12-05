@@ -52,6 +52,7 @@ export class LoungeWorld {
 
   // Player & Avatar (Spawn on the Scenic Grand Highway Overlook)
   public avatar!: VoxelAvatar;
+  private playerNameplate: THREE.Sprite | null = null;
   public playerPosition = new THREE.Vector3(5.8, 0, 160.0);
   public yaw = Math.PI - 0.22;
   public pitch = 0.14;
@@ -574,6 +575,52 @@ export class LoungeWorld {
     this.camera.position.copy(this.playerPosition).add(initialCamOffset);
     this._camTarget.copy(this.playerPosition).add(new THREE.Vector3(0, 1.3, 0));
     this.camera.lookAt(this._camTarget);
+  }
+
+  /**
+   * Displays or clears an optional floating 3D nameplate above the player's avatar.
+   */
+  public setPlayerName(name: string) {
+    if (!this.avatar) return;
+    if (this.playerNameplate) {
+      this.avatar.group.remove(this.playerNameplate);
+      const mat = this.playerNameplate.material as THREE.SpriteMaterial;
+      mat.map?.dispose();
+      mat.dispose();
+      this.playerNameplate = null;
+    }
+
+    const trimmed = name.trim();
+    if (!trimmed) return;
+
+    const canvas = document.createElement('canvas');
+    canvas.width = 320;
+    canvas.height = 72;
+    const ctx = canvas.getContext('2d');
+    if (!ctx) return;
+
+    ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
+    ctx.strokeStyle = '#38bdf8';
+    ctx.lineWidth = 3;
+    ctx.beginPath();
+    ctx.roundRect(8, 8, 304, 56, 18);
+    ctx.fill();
+    ctx.stroke();
+
+    ctx.fillStyle = '#ffffff';
+    ctx.font = 'bold 28px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(trimmed.slice(0, 18), 160, 36);
+
+    const texture = new THREE.CanvasTexture(canvas);
+    texture.colorSpace = THREE.SRGBColorSpace;
+    const mat = new THREE.SpriteMaterial({ map: texture, transparent: true, depthTest: false });
+    const sprite = new THREE.Sprite(mat);
+    sprite.scale.set(2.1, 0.48, 1);
+    sprite.position.set(0, 2.25, 0);
+    this.avatar.group.add(sprite);
+    this.playerNameplate = sprite;
   }
 
   private buildCentralPlaza() {
@@ -1206,6 +1253,7 @@ export class LoungeWorld {
   private setupEventListeners() {
     window.addEventListener('keydown', this.onKeyDown);
     window.addEventListener('keyup', this.onKeyUp);
+    window.addEventListener('blur', this.onBlur);
     window.addEventListener('resize', this.onResize);
 
     if (this.container) {
@@ -1215,20 +1263,37 @@ export class LoungeWorld {
     }
   }
 
+  private onBlur = () => {
+    this.keys.forward = false;
+    this.keys.backward = false;
+    this.keys.left = false;
+    this.keys.right = false;
+    this.keys.jump = false;
+    this.keys.handbrake = false;
+    this.isSprinting = false;
+  };
+
   private onKeyDown = (e: KeyboardEvent) => {
-    if (e.code === 'KeyF') {
+    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+      return;
+    }
+    if (e.ctrlKey || e.metaKey || e.altKey) {
+      return;
+    }
+    const key = e.key?.toLowerCase() ?? '';
+    if (e.code === 'KeyF' || key === 'f') {
       this.toggleDriveMode();
       return;
     }
-    if (e.code === 'KeyT') {
+    if (e.code === 'KeyT' || key === 't') {
       this.toggleDayNight();
       return;
     }
-    if (e.code === 'KeyM') {
+    if (e.code === 'KeyM' || key === 'm') {
       soundEngine.toggleCarMute();
       return;
     }
-    if (e.code === 'KeyC' && this.isDriving) {
+    if ((e.code === 'KeyC' || key === 'c') && this.isDriving) {
       this.isAutodrive = !this.isAutodrive;
       if (!this.isAutodrive) {
         this.activeAutodriveLane = null;
@@ -1236,69 +1301,46 @@ export class LoungeWorld {
       soundEngine.playPlace(this.isAutodrive ? 'O' : 'X');
       return;
     }
-    if (e.code === 'KeyR' && this.isDriving) {
+    if ((e.code === 'KeyR' || key === 'r') && this.isDriving) {
       this.resetCarToRoad();
       return;
     }
 
-    switch (e.code) {
-      case 'KeyW':
-      case 'ArrowUp':
-        this.keys.forward = true;
-        break;
-      case 'KeyS':
-      case 'ArrowDown':
-        this.keys.backward = true;
-        break;
-      case 'KeyA':
-      case 'ArrowLeft':
-        this.keys.left = true;
-        break;
-      case 'KeyD':
-      case 'ArrowRight':
-        this.keys.right = true;
-        break;
-      case 'ShiftLeft':
-      case 'ShiftRight':
-        this.isSprinting = true;
-        break;
-      case 'Space':
-        if (this.isDriving) {
-          this.keys.handbrake = true;
-        } else {
-          this.keys.jump = true;
-        }
-        break;
+    if (e.code === 'KeyW' || e.code === 'ArrowUp' || key === 'w') {
+      this.keys.forward = true;
+    } else if (e.code === 'KeyS' || e.code === 'ArrowDown' || key === 's') {
+      this.keys.backward = true;
+    } else if (e.code === 'KeyA' || e.code === 'ArrowLeft' || key === 'a') {
+      this.keys.left = true;
+    } else if (e.code === 'KeyD' || e.code === 'ArrowRight' || key === 'd') {
+      this.keys.right = true;
+    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.key === 'Shift') {
+      this.isSprinting = true;
+    } else if (e.code === 'Space' || e.key === ' ') {
+      if (this.isDriving) {
+        this.keys.handbrake = true;
+      } else {
+        this.keys.jump = true;
+      }
     }
   };
 
   private onKeyUp = (e: KeyboardEvent) => {
-    switch (e.code) {
-      case 'KeyW':
-      case 'ArrowUp':
-        this.keys.forward = false;
-        break;
-      case 'KeyS':
-      case 'ArrowDown':
-        this.keys.backward = false;
-        break;
-      case 'KeyA':
-      case 'ArrowLeft':
-        this.keys.left = false;
-        break;
-      case 'KeyD':
-      case 'ArrowRight':
-        this.keys.right = false;
-        break;
-      case 'ShiftLeft':
-      case 'ShiftRight':
-        this.isSprinting = false;
-        break;
-      case 'Space':
-        this.keys.handbrake = false;
-        this.keys.jump = false;
-        soundEngine.setTireScreech(false);
-        break;
+    const key = e.key?.toLowerCase() ?? '';
+    if (e.code === 'KeyW' || e.code === 'ArrowUp' || key === 'w') {
+      this.keys.forward = false;
+    } else if (e.code === 'KeyS' || e.code === 'ArrowDown' || key === 's') {
+      this.keys.backward = false;
+    } else if (e.code === 'KeyA' || e.code === 'ArrowLeft' || key === 'a') {
+      this.keys.left = false;
+    } else if (e.code === 'KeyD' || e.code === 'ArrowRight' || key === 'd') {
+      this.keys.right = false;
+    } else if (e.code === 'ShiftLeft' || e.code === 'ShiftRight' || e.key === 'Shift') {
+      this.isSprinting = false;
+    } else if (e.code === 'Space' || e.key === ' ') {
+      this.keys.handbrake = false;
+      this.keys.jump = false;
+      soundEngine.setTireScreech(false);
     }
   };
 
@@ -1862,6 +1904,7 @@ export class LoungeWorld {
     if (this.animFrameId) cancelAnimationFrame(this.animFrameId);
     window.removeEventListener('keydown', this.onKeyDown);
     window.removeEventListener('keyup', this.onKeyUp);
+    window.removeEventListener('blur', this.onBlur);
     window.removeEventListener('resize', this.onResize);
 
     if (this.container) {

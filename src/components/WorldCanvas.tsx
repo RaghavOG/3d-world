@@ -12,9 +12,10 @@ import { soundEngine } from '@/lib/soundEngine';
 
 interface WorldCanvasProps {
   onLaunchGame: (gameId: GameId) => void;
+  playerName?: string;
 }
 
-export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
+export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerName = '' }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<LoungeWorld | null>(null);
 
@@ -68,6 +69,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     };
 
     world.init(containerRef.current);
+    world.setPlayerName(playerName);
     worldRef.current = world;
 
     const interval = setInterval(() => {
@@ -91,6 +93,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
     }, 66);
 
     const handleKeyDown = (e: KeyboardEvent) => {
+      if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+        return;
+      }
       if (e.code === 'KeyE') {
         if (world.currentNearbyStation && world.currentNearbyStation.status === 'Playable') {
           soundEngine.playPlace('X');
@@ -122,6 +127,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame }) => {
       worldRef.current = null;
     };
   }, [onLaunchGame]);
+
+  useEffect(() => {
+    worldRef.current?.setPlayerName(playerName);
+  }, [playerName]);
 
   const handleToggleCar = () => {
     if (worldRef.current) {
