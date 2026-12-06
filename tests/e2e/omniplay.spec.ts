@@ -1,0 +1,194 @@
+import { test, expect, Page } from '@playwright/test';
+
+async function dismissNameModalIfVisible(page: Page) {
+  const skipBtn = page.getByRole('button', { name: /skip/i }).first();
+  if (await skipBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+    await skipBtn.click();
+  }
+}
+
+test.describe('OmniPlay 3D - Automated E2E Suite', () => {
+  test('loads 3D world cleanly, toggles City Map, and fast-travels', async ({ page, isMobile }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    await dismissNameModalIfVisible(page);
+
+    // 3D WebGL canvas should be mounted and sized
+    const canvas = page.locator('canvas').first();
+    await expect(canvas).toBeVisible();
+    const box = await canvas.boundingBox();
+    expect(box).not.toBeNull();
+    expect(box!.width).toBeGreaterThan(300);
+    expect(box!.height).toBeGreaterThan(300);
+
+    // Fast Travel dock should be visible
+    await expect(page.getByText('Scenic Highway')).toBeVisible();
+
+    if (!isMobile) {
+      // Open & close City Map via [M] key
+      await page.keyboard.press('KeyM');
+      await expect(page.getByText(/City Map/i).first()).toBeVisible();
+      await page.keyboard.press('Escape');
+    } else {
+      // Mobile header map button
+      const mapBtn = page.getByTitle('Open Full City Map', { exact: true });
+      await expect(mapBtn).toBeVisible();
+      await mapBtn.click();
+      await page.keyboard.press('Escape');
+    }
+
+    expect(pageErrors, `Unexpected page errors: ${pageErrors.join('\n')}`).toEqual([]);
+  });
+
+  test('desktop driving, autodrive [C], and manual steering override', async ({ page, isMobile }) => {
+    test.skip(isMobile, 'Desktop keyboard driving test');
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    await dismissNameModalIfVisible(page);
+    await expect(page.locator('canvas').first()).toBeVisible();
+
+    // Teleport to Scenic Highway where the player car is nearby or walk/press F
+    await page.getByText('Scenic Highway').click();
+    await page.waitForTimeout(400);
+
+    // Drive Car button or [F] if near car
+    const driveBtn = page.getByRole('button', { name: /Drive/i }).first();
+    if (await driveBtn.isEnabled().catch(() => false)) {
+      await driveBtn.click();
+    } else {
+      await page.keyboard.press('KeyF');
+    }
+
+    // If driving started, verify Autodrive toggle [C] and manual steering keys
+    const exitBtn = page.getByRole('button', { name: /Exit Car/i });
+    if (await exitBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await page.keyboard.press('KeyC');
+      await expect(page.getByText('AUTODRIVE ACTIVE [C]')).toBeVisible();
+
+      // Hold A then D to verify manual steering override does not crash or hang
+      await page.keyboard.down('KeyA');
+      await page.waitForTimeout(250);
+      await page.keyboard.up('KeyA');
+
+      await page.keyboard.down('KeyD');
+      await page.waitForTimeout(250);
+      await page.keyboard.up('KeyD');
+
+      // Toggle autodrive off and exit car
+      await page.keyboard.press('KeyC');
+      await expect(page.getByText('AUTODRIVE ACTIVE [C]')).toBeHidden();
+      await page.keyboard.press('KeyF');
+    }
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('mobile controller renders properly with valid pedal sizes and no overlaps', async ({ page, isMobile }) => {
+    test.skip(!isMobile, 'Mobile-only touch controller test');
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    await dismissNameModalIfVisible(page);
+
+    // On-foot mobile controls: VirtualJoystick + JUMP button
+    const jumpBtn = page.getByRole('button', { name: 'JUMP' });
+    await expect(jumpBtn).toBeVisible();
+    const jumpBox = await jumpBtn.boundingBox();
+    expect(jumpBox).not.toBeNull();
+    expect(jumpBox!.width).toBeGreaterThanOrEqual(44);
+    expect(jumpBox!.height).toBeGreaterThanOrEqual(44);
+
+    // Verify Fast Travel dock does not overlap JUMP button
+    const highwayBtn = page.getByText('Scenic Highway');
+    const highwayBox = await highwayBtn.boundingBox();
+    expect(highwayBox).not.toBeNull();
+    expect(jumpBox!.y + jumpBox!.height).toBeLessThanOrEqual(highwayBox!.y + 4);
+
+    // Trigger JUMP pointer interaction
+    await jumpBtn.dispatchEvent('pointerdown', { pointerId: 1, pointerType: 'touch' });
+    await jumpBtn.dispatchEvent('pointerup', { pointerId: 1, pointerType: 'touch' });
+
+    // If near car, enter driving mode and verify GAS/Brake/Drift/Auto buttons
+    const driveCarBtn = page.getByRole('button', { name: /Drive /i });
+    if (await driveCarBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
+      await driveCarBtn.click();
+      const gasBtn = page.getByRole('button', { name: /GAS/i });
+      const brakeBtn = page.getByRole('button', { name: /Brake/i });
+      const driftBtn = page.getByRole('button', { name: /Drift/i });
+      const autoBtn = page.getByRole('button', { name: 'Auto' });
+
+      await expect(gasBtn).toBeVisible();
+      await expect(brakeBtn).toBeVisible();
+      await expect(driftBtn).toBeVisible();
+      await expect(autoBtn).toBeVisible();
+
+      const gasBox = await gasBtn.boundingBox();
+      const brakeBox = await brakeBtn.boundingBox();
+      expect(gasBox!.width).toBeGreaterThanOrEqual(56);
+      expect(gasBox!.height).toBeGreaterThanOrEqual(56);
+      expect(brakeBox!.width).toBeGreaterThanOrEqual(48);
+      expect(brakeBox!.height).toBeGreaterThanOrEqual(48);
+
+      // Toggle Auto and press GAS
+      await autoBtn.click();
+      await expect(page.getByText('AUTODRIVE ACTIVE [C]')).toBeVisible();
+      await gasBtn.dispatchEvent('pointerdown', { pointerId: 2, pointerType: 'touch' });
+      await page.waitForTimeout(150);
+      await gasBtn.dispatchEvent('pointerup', { pointerId: 2, pointerType: 'touch' });
+    }
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('switches between mini-games (Tic-Tac-Toe 3D, Connect 4 3D, WWE Fighters) and back', async ({ page }) => {
+    const pageErrors: string[] = [];
+    page.on('pageerror', (err) => pageErrors.push(err.message));
+
+    await page.goto('/');
+    await dismissNameModalIfVisible(page);
+
+    // Open Game Selector from Navbar
+    await page.getByRole('button', { name: /3D City & Drive/i }).click();
+    await expect(page.getByText('3D Tic-Tac-Toe').first()).toBeVisible();
+
+    // Launch 3D Tic-Tac-Toe
+    await page.getByText('3D Tic-Tac-Toe').first().click();
+    await expect(page.getByRole('button', { name: /Exit to 3D City/i })).toBeVisible();
+    await expect(page.locator('canvas').first()).toBeVisible();
+
+    // Exit back to 3D City
+    await page.getByRole('button', { name: /Exit to 3D City/i }).click();
+    await expect(page.getByText('Scenic Highway')).toBeVisible();
+
+    expect(pageErrors).toEqual([]);
+  });
+
+  test('API routes /api/leaderboard and /api/scores work correctly', async ({ request }) => {
+    const getRes = await request.get('/api/leaderboard?gameId=tictactoe-3d');
+    expect(getRes.status()).toBe(200);
+    const getJson = await getRes.json();
+    expect(getJson.success).toBe(true);
+    expect(Array.isArray(getJson.data)).toBe(true);
+
+    const badPost = await request.post('/api/scores', {
+      data: { gameId: 'tictactoe-3d' },
+    });
+    expect(badPost.status()).toBe(400);
+
+    const goodPost = await request.post('/api/scores', {
+      data: {
+        gameId: 'tictactoe-3d',
+        playerName: 'PlaywrightTester',
+        score: 420,
+      },
+    });
+    expect(goodPost.status()).toBe(200);
+    const postJson = await goodPost.json();
+    expect(postJson.success).toBe(true);
+  });
+});

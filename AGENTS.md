@@ -31,7 +31,7 @@ This document defines the roles, operational boundaries, and verification protoc
 
 Before delivering changes:
 1. **Build Gate:** Always execute `npm run build` and ensure exit code `0`.
-2.
+2. **Automated Test & Playwright E2E Gate:** Always execute `npm test` and `npm run test:e2e` (or `npm run verify` for all gates) after completing work and ensure all tests pass.
 3. **Proximity Trigger Gate:** Ensure landmark stations have generous interaction radii matching their physical mesh dimensions (e.g. 20m for large arenas like WWE WrestleColosseum).
 4. **Orientation Gate:** Character models facing directions must point `+Z` towards each other (`Math.atan2(dx, dz)`).
 

@@ -414,33 +414,66 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                 {/* Pedals: Drift, Brake, Gas */}
                 <div className="flex items-end gap-2">
                   <button
-                    onTouchStart={() => { if (worldRef.current) worldRef.current.keys.handbrake = true; }}
-                    onTouchEnd={() => { if (worldRef.current) worldRef.current.keys.handbrake = false; }}
-                    onMouseDown={() => { if (worldRef.current) worldRef.current.keys.handbrake = true; }}
-                    onMouseUp={() => { if (worldRef.current) worldRef.current.keys.handbrake = false; }}
-                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-500/20 active:bg-amber-500/40 border border-amber-500/40 flex flex-col items-center justify-center text-amber-300 font-bold text-[10px] active:scale-95 shadow-lg select-none"
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
+                      if (worldRef.current) worldRef.current.keys.handbrake = true;
+                    }}
+                    onPointerUp={(e) => {
+                      try {
+                        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture?.(e.pointerId);
+                        }
+                      } catch {}
+                      if (worldRef.current) worldRef.current.keys.handbrake = false;
+                    }}
+                    onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.handbrake = false; }}
+                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-500/20 active:bg-amber-500/40 border border-amber-500/40 flex flex-col items-center justify-center text-amber-300 font-bold text-[10px] active:scale-95 shadow-lg select-none touch-none"
                   >
                     <span>🔥</span>
                     <span>Drift</span>
                   </button>
 
                   <button
-                    onTouchStart={() => { if (worldRef.current) worldRef.current.keys.backward = true; }}
-                    onTouchEnd={() => { if (worldRef.current) worldRef.current.keys.backward = false; }}
-                    onMouseDown={() => { if (worldRef.current) worldRef.current.keys.backward = true; }}
-                    onMouseUp={() => { if (worldRef.current) worldRef.current.keys.backward = false; }}
-                    className="w-13 h-14 px-3 rounded-2xl bg-rose-600/80 active:bg-rose-500 text-white border border-rose-400/50 flex flex-col items-center justify-center font-bold text-xs active:scale-95 shadow-xl select-none"
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
+                      if (worldRef.current) worldRef.current.keys.backward = true;
+                    }}
+                    onPointerUp={(e) => {
+                      try {
+                        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture?.(e.pointerId);
+                        }
+                      } catch {}
+                      if (worldRef.current) worldRef.current.keys.backward = false;
+                    }}
+                    onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.backward = false; }}
+                    className="w-14 h-14 px-3 rounded-2xl bg-rose-600/80 active:bg-rose-500 text-white border border-rose-400/50 flex flex-col items-center justify-center font-bold text-xs active:scale-95 shadow-xl select-none touch-none"
                   >
                     <span>🛑</span>
                     <span>Brake</span>
                   </button>
 
                   <button
-                    onTouchStart={() => { if (worldRef.current) worldRef.current.keys.forward = true; }}
-                    onTouchEnd={() => { if (worldRef.current) worldRef.current.keys.forward = false; }}
-                    onMouseDown={() => { if (worldRef.current) worldRef.current.keys.forward = true; }}
-                    onMouseUp={() => { if (worldRef.current) worldRef.current.keys.forward = false; }}
-                    className="w-15 h-15 sm:w-16 sm:h-16 px-3 rounded-2xl bg-gradient-to-tr from-emerald-600 to-cyan-500 active:brightness-125 text-white border-2 border-white/40 flex flex-col items-center justify-center font-black text-sm active:scale-95 shadow-2xl select-none"
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
+                      if (worldRef.current) worldRef.current.keys.forward = true;
+                    }}
+                    onPointerUp={(e) => {
+                      try {
+                        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture?.(e.pointerId);
+                        }
+                      } catch {}
+                      if (worldRef.current) worldRef.current.keys.forward = false;
+                    }}
+                    onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.forward = false; }}
+                    className="w-16 h-16 px-3 rounded-2xl bg-gradient-to-tr from-emerald-600 to-cyan-500 active:brightness-125 text-white border-2 border-white/40 flex flex-col items-center justify-center font-black text-sm active:scale-95 shadow-2xl select-none touch-none"
                   >
                     <span>⚡</span>
                     <span>GAS</span>
@@ -451,19 +484,22 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
               <div className="flex flex-col items-end gap-2.5">
                 {/* On-Foot Jump Button */}
                 <button
-                  onTouchStart={() => {
-                    if (worldRef.current) {
-                      worldRef.current.keys.jump = true;
-                      setTimeout(() => { if (worldRef.current) worldRef.current.keys.jump = false; }, 200);
-                    }
+                  type="button"
+                  onPointerDown={(e) => {
+                    e.preventDefault();
+                    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
+                    if (worldRef.current) worldRef.current.keys.jump = true;
                   }}
-                  onMouseDown={() => {
-                    if (worldRef.current) {
-                      worldRef.current.keys.jump = true;
-                      setTimeout(() => { if (worldRef.current) worldRef.current.keys.jump = false; }, 200);
-                    }
+                  onPointerUp={(e) => {
+                    try {
+                      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                        e.currentTarget.releasePointerCapture?.(e.pointerId);
+                      }
+                    } catch {}
+                    if (worldRef.current) worldRef.current.keys.jump = false;
                   }}
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-cyan-500/80 active:bg-cyan-400 text-black font-black text-xs flex flex-col items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none"
+                  onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.jump = false; }}
+                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-cyan-500/80 active:bg-cyan-400 text-black font-black text-xs flex flex-col items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none touch-none"
                 >
                   <span>JUMP</span>
                 </button>

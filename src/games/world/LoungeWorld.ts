@@ -102,6 +102,7 @@ export class LoungeWorld {
   public onNpcChange?: (npc: WorldNPC | null) => void;
 
   // Pointer dragging
+  private activeCameraPointerId: number | null = null;
   private isPointerDown = false;
   private prevPointerX = 0;
   private prevPointerY = 0;
@@ -1260,6 +1261,7 @@ export class LoungeWorld {
       this.container.addEventListener('pointerdown', this.onPointerDown);
       window.addEventListener('pointermove', this.onPointerMove);
       window.addEventListener('pointerup', this.onPointerUp);
+      window.addEventListener('pointercancel', this.onPointerUp);
     }
   }
 
@@ -1271,6 +1273,8 @@ export class LoungeWorld {
     this.keys.jump = false;
     this.keys.handbrake = false;
     this.isSprinting = false;
+    this.isPointerDown = false;
+    this.activeCameraPointerId = null;
   };
 
   private onKeyDown = (e: KeyboardEvent) => {
@@ -1287,10 +1291,6 @@ export class LoungeWorld {
     }
     if (e.code === 'KeyT' || key === 't') {
       this.toggleDayNight();
-      return;
-    }
-    if (e.code === 'KeyM' || key === 'm') {
-      soundEngine.toggleCarMute();
       return;
     }
     if ((e.code === 'KeyC' || key === 'c') && this.isDriving) {
@@ -1345,13 +1345,15 @@ export class LoungeWorld {
   };
 
   private onPointerDown = (e: PointerEvent) => {
+    if (this.activeCameraPointerId !== null) return;
+    this.activeCameraPointerId = e.pointerId;
     this.isPointerDown = true;
     this.prevPointerX = e.clientX;
     this.prevPointerY = e.clientY;
   };
 
   private onPointerMove = (e: PointerEvent) => {
-    if (!this.isPointerDown) return;
+    if (!this.isPointerDown || e.pointerId !== this.activeCameraPointerId) return;
     const deltaX = e.clientX - this.prevPointerX;
     const deltaY = e.clientY - this.prevPointerY;
     this.prevPointerX = e.clientX;
@@ -1362,8 +1364,10 @@ export class LoungeWorld {
     this.pitch = Math.max(-0.25, Math.min(Math.PI / 3, this.pitch));
   };
 
-  private onPointerUp = () => {
+  private onPointerUp = (e: PointerEvent) => {
+    if (e.pointerId !== this.activeCameraPointerId) return;
     this.isPointerDown = false;
+    this.activeCameraPointerId = null;
   };
 
   private onResize = () => {
@@ -1618,10 +1622,17 @@ export class LoungeWorld {
 
     const lookDistSq = Math.max(1.0, localX * localX + localZ * localZ);
     // Curvature kappa = 2 * localX / (L_d^2)
+    // In vehicle local coords, +localX is LEFT (carLeft = (cosR, 0, -sinR)),
+    // while VehiclePhysics expects negative steer for LEFT and positive steer for RIGHT.
     const curvature = (2.0 * localX) / lookDistSq;
 
-    // Positive steer turns RIGHT (since positive steer in VehiclePhysics turns right)
-    let steer = Math.max(-0.65, Math.min(0.65, curvature * 3.8));
+    let steer: number;
+    if (localZ < 0) {
+      // Target is behind the car: turn sharply toward the target side
+      steer = localX >= 0 ? -0.85 : 0.85;
+    } else {
+      steer = Math.max(-0.85, Math.min(0.85, -curvature * 3.8));
+    }
 
     // 4. Smooth Throttle & Obstacle Braking
     let throttle = 0.85;
@@ -1710,18 +1721,39 @@ export class LoungeWorld {
   };
 
   private updateDriving(delta: number) {
-    let throttle = 0;
-    if (this.keys.forward || this.virtualJoystick.y < -0.2) throttle = 1;
-    if (this.keys.backward || this.virtualJoystick.y > 0.2) throttle = -1;
+    let manualThrottle = 0;
+    if (this.keys.forward) {
+      manualThrottle = 1;
+    } else if (this.keys.backward) {
+      manualThrottle = -1;
+    } else if (this.virtualJoystick.y < -0.45) {
+      manualThrottle = 1;
+    } else if (this.virtualJoystick.y > 0.45) {
+      manualThrottle = -1;
+    }
 
-    let steer = 0;
-    if (this.keys.left || this.virtualJoystick.x < -0.2) steer = -1;
-    if (this.keys.right || this.virtualJoystick.x > 0.2) steer = 1;
+    let manualSteer = 0;
+    if (this.keys.left) {
+      manualSteer = -1;
+    } else if (this.keys.right) {
+      manualSteer = 1;
+    } else if (Math.abs(this.virtualJoystick.x) > 0.12) {
+      manualSteer = Math.max(-1, Math.min(1, this.virtualJoystick.x));
+    }
+
+    let throttle = manualThrottle;
+    let steer = manualSteer;
 
     if (this.isAutodrive) {
       const auto = this.calculateAutodriveControls();
-      throttle = auto.throttle;
-      steer = auto.steer;
+      throttle = manualThrottle !== 0 ? manualThrottle : auto.throttle;
+      if (manualSteer !== 0) {
+        steer = manualSteer;
+        // Clear cached lane so autodrive re-acquires the new road/direction after manual turn
+        this.activeAutodriveLane = null;
+      } else {
+        steer = auto.steer;
+      }
     }
 
     if (this.vehiclePhysics) {
@@ -1911,6 +1943,7 @@ export class LoungeWorld {
       this.container.removeEventListener('pointerdown', this.onPointerDown);
       window.removeEventListener('pointermove', this.onPointerMove);
       window.removeEventListener('pointerup', this.onPointerUp);
+      window.removeEventListener('pointercancel', this.onPointerUp);
     }
 
     this.npcManager?.dispose();
