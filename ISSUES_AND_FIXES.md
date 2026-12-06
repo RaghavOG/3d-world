@@ -1,6 +1,6 @@
-# OmniPlay 3D — Issues & Resolution Tracking
+# IRAYA 3D — Issues & Resolution Tracking
 
-This document tracks all identified issues, bug fixes, visual upgrades, and architectural enhancements across OmniPlay 3D.
+This document tracks all identified issues, bug fixes, visual upgrades, and architectural enhancements across IRAYA 3D.
 
 ---
 

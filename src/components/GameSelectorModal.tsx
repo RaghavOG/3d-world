@@ -1,6 +1,7 @@
 'use client';
 
 import React from 'react';
+import Link from 'next/link';
 import { GameInfo, GameId } from '@/lib/types';
 import { X, Play, Lock, CheckCircle2, Flame } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
@@ -130,16 +131,24 @@ export const GameSelectorModal: React.FC<GameSelectorModalProps> = ({
           <div className="flex items-center gap-2">
             <span className="text-xl">🏆</span>
             <div>
-              <h2 className="text-lg font-black text-white">OmniPlay 3D Lounge</h2>
-              <p className="text-xs text-slate-400">15 Real-World Physical & Tabletop Games</p>
+              <h2 className="text-lg font-black text-white">IRAYA 3D Lounge</h2>
+              <p className="text-xs text-slate-400">3 Playable 3D Arenas • {CATALOG.length} Total Hubs</p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <Link
+              href="/about"
+              className="px-3 py-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-xs font-semibold text-cyan-300 border border-white/10 transition-colors"
+            >
+              Guide &amp; FAQ
+            </Link>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-xl bg-white/5 hover:bg-white/10 text-slate-400 hover:text-white transition-all"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         {/* Game List */}

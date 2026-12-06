@@ -109,11 +109,15 @@ export class CityGenerator {
       slots.push({ x: -24, z: 24, rotY: (3 * Math.PI) / 4 });
       slots.push({ x: 24, z: 24, rotY: -(3 * Math.PI) / 4 });
     } else {
-      // Interior City Block: Dense Commercial Quad
-      slots.push({ x: -18, z: -18, rotY: 0 });
-      slots.push({ x: 18, z: -18, rotY: -Math.PI / 2 });
-      slots.push({ x: -18, z: 18, rotY: Math.PI / 2 });
-      slots.push({ x: 18, z: 18, rotY: Math.PI });
+      // Interior City Block: leave central corridor clear if S-curve parkway runs through this chunk
+      const hasSCurve =
+        !((Math.abs(cx) <= 1 && Math.abs(cz) <= 1) || (cz >= 2 && Math.abs(cx) <= 1)) &&
+        (cx + cz) % 2 === 0;
+      const offset = hasSCurve ? 26 : 18;
+      slots.push({ x: -offset, z: -offset, rotY: 0 });
+      slots.push({ x: offset, z: -offset, rotY: -Math.PI / 2 });
+      slots.push({ x: -offset, z: offset, rotY: Math.PI / 2 });
+      slots.push({ x: offset, z: offset, rotY: Math.PI });
     }
 
     // Place each building model and register static collision box

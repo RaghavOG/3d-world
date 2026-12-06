@@ -3,12 +3,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { LoungeWorld, StationData } from '@/games/world/LoungeWorld';
 import { WorldNPC } from '@/games/world/NPCManager';
+import type { RivalSnapshot, RaceSnapshot } from '@/games/world/RivalAgentManager';
 import { VirtualJoystick } from './VirtualJoystick';
 import { CityMinimap } from './CityMinimap';
-import { WorldMapModal } from './WorldMapModal';
+import { WorldMapModal, MapMarkerPoint } from './WorldMapModal';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare, Eye, Trophy, Swords } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
+import { mcpBridge } from '@/lib/mcpBridge';
 
 interface WorldCanvasProps {
   onLaunchGame: (gameId: GameId) => void;
@@ -23,6 +25,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
   const [nearbyNpc, setNearbyNpc] = useState<WorldNPC | null>(null);
   const [isDriving, setIsDriving] = useState(false);
   const [isNearCar, setIsNearCar] = useState(false);
+  const [isNearTraffic, setIsNearTraffic] = useState(false);
   const [nearCarName, setNearCarName] = useState('');
   const [isCarMuted, setIsCarMuted] = useState(soundEngine.isCarMuted);
   const [isMobile, setIsMobile] = useState(false);
@@ -36,6 +39,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
   const [speed, setSpeed] = useState(0);
   const [driftInfo, setDriftInfo] = useState({ isDrifting: false, points: 0, multiplier: 1.0 });
   const [isAutodrive, setIsAutodrive] = useState(false);
+  const [isMobileSprint, setIsMobileSprint] = useState(false);
+  const [stations, setStations] = useState<StationData[]>([]);
+  const [trafficPositions, setTrafficPositions] = useState<MapMarkerPoint[]>([]);
+  const [parkedCarPositions, setParkedCarPositions] = useState<MapMarkerPoint[]>([]);
+  const [rivals, setRivals] = useState<RivalSnapshot[]>([]);
+  const [activeRace, setActiveRace] = useState<RaceSnapshot | null>(null);
+  const [spectatingRivalId, setSpectatingRivalId] = useState<string | null>(null);
+  const [autodriveGoalLabel, setAutodriveGoalLabel] = useState<string | null>(null);
+  const [nearbySparRival, setNearbySparRival] = useState<RivalSnapshot | null>(null);
+  const [isWorldLoading, setIsWorldLoading] = useState(true);
 
   useEffect(() => {
     const checkMobile = () => {
@@ -59,35 +72,62 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
     world.onDrivingChange = (driving) => {
       setIsDriving(driving);
     };
-    world.onCarProximityChange = (near, name) => {
+    world.onCarProximityChange = (near, name, isTraffic) => {
       setIsNearCar(near);
+      setIsNearTraffic(!!isTraffic);
       setNearCarName(name ?? '');
     };
     world.onTimeChange = (hours, night) => {
       setTimeOfDay(hours);
       setIsNight(night);
     };
+    world.onWorldReady = () => {
+      setTimeout(() => setIsWorldLoading(false), 350);
+    };
 
     world.init(containerRef.current);
     world.setPlayerName(playerName);
     worldRef.current = world;
+    mcpBridge.setWorld(world);
+    setStations([...world.stations]);
 
     const interval = setInterval(() => {
       if (worldRef.current) {
-        const pos = worldRef.current.isDriving
-          ? worldRef.current.playerCar.group.position
-          : worldRef.current.playerPosition;
+        const w = worldRef.current;
+        const pos = w.isDriving
+          ? w.playerCar.group.position
+          : w.playerPosition;
         setPlayerPos({ x: pos.x, z: pos.z });
-        setPlayerYaw(worldRef.current.yaw);
-        setSpeed(worldRef.current.isDriving ? worldRef.current.playerCar.speed : 0);
-        setIsAutodrive(worldRef.current.isAutodrive);
+        setPlayerYaw(w.getMapYaw());
+        setSpeed(w.isDriving ? w.playerCar.speed : 0);
+        setIsAutodrive(w.isAutodrive);
 
-        if (worldRef.current.vehiclePhysics) {
+        if (w.trafficManager) {
+          setTrafficPositions(
+            w.trafficManager.vehicles
+              .filter((v) => !v.isDespawned)
+              .map((v) => ({ x: v.group.position.x, z: v.group.position.z }))
+          );
+        }
+        setParkedCarPositions(
+          w.cars
+            .filter((c) => !(w.isDriving && c.car === w.playerCar))
+            .map((c) => ({ x: c.car.group.position.x, z: c.car.group.position.z, label: c.spec.name }))
+        );
+
+        if (w.vehiclePhysics) {
           setDriftInfo({
-            isDrifting: worldRef.current.vehiclePhysics.isDrifting,
-            points: worldRef.current.vehiclePhysics.driftPoints,
-            multiplier: worldRef.current.vehiclePhysics.driftComboMultiplier,
+            isDrifting: w.vehiclePhysics.isDrifting,
+            points: w.vehiclePhysics.driftPoints,
+            multiplier: w.vehiclePhysics.driftComboMultiplier,
           });
+        }
+        setAutodriveGoalLabel(w.autodriveTargetLabel);
+        if (w.rivalManager) {
+          setRivals(w.rivalManager.getAllSnapshots());
+          setSpectatingRivalId(w.rivalManager.spectatedRivalId);
+          setActiveRace(w.rivalManager.getRaceSnapshot(pos));
+          setNearbySparRival(!w.isDriving ? w.rivalManager.hasNearbySparRival(pos) : null);
         }
       }
     }, 66);
@@ -125,6 +165,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
       window.removeEventListener('resize', checkMobile);
       world.destroy();
       worldRef.current = null;
+      mcpBridge.setWorld(null);
     };
   }, [onLaunchGame]);
 
@@ -171,6 +212,24 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
         className="w-full h-full min-h-screen cursor-grab active:cursor-grabbing touch-none"
       />
 
+      {/* Initial World Streaming Overlay (fades out once core city & physics are live; assets keep streaming in background) */}
+      {isWorldLoading && (
+        <div className="fixed inset-0 z-[60] flex flex-col items-center justify-center bg-slate-950/95 backdrop-blur-xl transition-opacity duration-500">
+          <div className="relative flex flex-col items-center gap-4 p-8 rounded-3xl bg-slate-900/90 border border-cyan-500/30 shadow-2xl shadow-cyan-500/20 max-w-xs w-full text-center">
+            <div className="w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-500 to-emerald-400 flex items-center justify-center shadow-lg shadow-cyan-500/40 animate-bounce">
+              <Car className="w-7 h-7 text-black" />
+            </div>
+            <div>
+              <h2 className="text-lg font-black tracking-wider text-white">IRAYA 3D</h2>
+              <p className="text-xs text-cyan-300 mt-1">Streaming city streets, traffic &amp; arenas...</p>
+            </div>
+            <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+              <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-cyan-400 via-emerald-400 to-amber-400 animate-pulse" />
+            </div>
+          </div>
+        </div>
+      )}
+
       {/* Circular Radar Minimap, Clock & Speedometer */}
       <CityMinimap
         playerPos={playerPos}
@@ -179,6 +238,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
         isNight={isNight}
         isDriving={isDriving}
         speed={speed}
+        rivals={rivals.map((r) => ({ id: r.id, name: r.name, x: r.x, z: r.z }))}
+        raceFinish={activeRace ? { x: activeRace.finishX, z: activeRace.finishZ } : null}
         onToggleDayNight={handleToggleDayNight}
         onOpenMap={() => {
           setIsMapOpen(true);
@@ -195,10 +256,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
         >
           <button
             onClick={handleToggleCar}
-            className="flex items-center gap-3 px-6 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-emerald-400 text-black font-black text-sm uppercase tracking-wider shadow-2xl shadow-cyan-500/30 pointer-events-auto hover:brightness-110 active:scale-95 transition-all border border-white/20"
+            className={`flex items-center gap-3 px-6 py-3 rounded-2xl text-black font-black text-sm uppercase tracking-wider shadow-2xl pointer-events-auto hover:brightness-110 active:scale-95 transition-all border border-white/20 ${
+              isNearTraffic
+                ? 'bg-gradient-to-r from-amber-400 to-rose-500 shadow-amber-500/35 animate-pulse'
+                : 'bg-gradient-to-r from-cyan-500 to-emerald-400 shadow-cyan-500/30'
+            }`}
           >
             <Car className="w-5 h-5 fill-current" />
-            <span>Drive {nearCarName || 'Car'}</span>
+            <span>{isNearTraffic ? `Hijack ${nearCarName || 'Road Car'}` : `Drive ${nearCarName || 'Car'}`}</span>
             <span className="font-mono text-xs bg-black/20 px-2 py-0.5 rounded">[F]</span>
           </button>
         </div>
@@ -337,6 +402,25 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
           {isCarMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
           <span>{isCarMuted ? 'Muted' : 'Sound'}</span>
         </button>
+
+        {rivals.length > 0 && (
+          <button
+            onClick={() => {
+              const rm = worldRef.current?.rivalManager;
+              if (!rm) return;
+              rm.setSpectateTarget(spectatingRivalId ? 'player' : 'rival');
+            }}
+            className={`flex items-center gap-2 px-3.5 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
+              spectatingRivalId
+                ? 'bg-fuchsia-500/30 text-fuchsia-200 border-fuchsia-400/60'
+                : 'bg-slate-800/80 text-fuchsia-300 border-fuchsia-500/30 hover:bg-fuchsia-500/20'
+            }`}
+            title="Toggle Spectator Camera on AI Rival (Tab)"
+          >
+            <Eye className="w-4 h-4" />
+            <span>{spectatingRivalId ? 'Return Cam [Tab]' : 'Spectate AI [Tab]'}</span>
+          </button>
+        )}
       </div>
 
       {/* Mobile Compact Header Bar (Non-overlapping icons) */}
@@ -482,36 +566,60 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
               </div>
             ) : (
               <div className="flex flex-col items-end gap-2.5">
-                {/* On-Foot Jump Button */}
-                <button
-                  type="button"
-                  onPointerDown={(e) => {
-                    e.preventDefault();
-                    try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
-                    if (worldRef.current) worldRef.current.keys.jump = true;
-                  }}
-                  onPointerUp={(e) => {
-                    try {
-                      if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
-                        e.currentTarget.releasePointerCapture?.(e.pointerId);
-                      }
-                    } catch {}
-                    if (worldRef.current) worldRef.current.keys.jump = false;
-                  }}
-                  onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.jump = false; }}
-                  className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-cyan-500/80 active:bg-cyan-400 text-black font-black text-xs flex flex-col items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none touch-none"
-                >
-                  <span>JUMP</span>
-                </button>
+                {/* Mobile Run / Sprint Toggle + Jump */}
+                <div className="flex items-center gap-2">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      const next = !isMobileSprint;
+                      setIsMobileSprint(next);
+                      worldRef.current?.setMobileSprint(next);
+                    }}
+                    className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full font-black text-[11px] flex flex-col items-center justify-center shadow-xl border active:scale-90 select-none touch-none transition-all ${
+                      isMobileSprint
+                        ? 'bg-amber-400 text-black border-white shadow-amber-400/50'
+                        : 'bg-slate-800/85 text-amber-300 border-amber-400/40'
+                    }`}
+                  >
+                    <span>🏃</span>
+                    <span>{isMobileSprint ? 'RUN ON' : 'RUN'}</span>
+                  </button>
 
-                {/* Mobile Drive Car button (When near car) */}
+                  {/* On-Foot Jump Button */}
+                  <button
+                    type="button"
+                    onPointerDown={(e) => {
+                      e.preventDefault();
+                      try { e.currentTarget.setPointerCapture?.(e.pointerId); } catch {}
+                      if (worldRef.current) worldRef.current.keys.jump = true;
+                    }}
+                    onPointerUp={(e) => {
+                      try {
+                        if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
+                          e.currentTarget.releasePointerCapture?.(e.pointerId);
+                        }
+                      } catch {}
+                      if (worldRef.current) worldRef.current.keys.jump = false;
+                    }}
+                    onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.jump = false; }}
+                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-cyan-500/80 active:bg-cyan-400 text-black font-black text-xs flex flex-col items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none touch-none"
+                  >
+                    <span>JUMP</span>
+                  </button>
+                </div>
+
+                {/* Mobile Drive / Hijack Car button (When near car) */}
                 {isNearCar && (
                   <button
                     onClick={handleToggleCar}
-                    className="flex items-center gap-2 px-4 py-2.5 rounded-2xl bg-gradient-to-r from-cyan-400 to-emerald-400 text-black font-black text-xs uppercase tracking-wider shadow-2xl shadow-cyan-500/50 active:scale-90 border border-white/40 animate-pulse"
+                    className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-black font-black text-xs uppercase tracking-wider shadow-2xl active:scale-90 border border-white/40 animate-pulse ${
+                      isNearTraffic
+                        ? 'bg-gradient-to-r from-amber-400 to-rose-500 shadow-amber-500/50'
+                        : 'bg-gradient-to-r from-cyan-400 to-emerald-400 shadow-cyan-500/50'
+                    }`}
                   >
                     <Car className="w-4 h-4 fill-current" />
-                    <span>Drive {nearCarName || 'Car'}</span>
+                    <span>{isNearTraffic ? `Hijack ${nearCarName}` : `Drive ${nearCarName || 'Car'}`}</span>
                   </button>
                 )}
               </div>
@@ -537,11 +645,73 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
 
       {/* Autodrive HUD Banner */}
       {isDriving && isAutodrive && (
-        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-none">
-          <div className="px-5 py-1.5 rounded-full bg-cyan-500/80 backdrop-blur-md text-white font-black text-xs tracking-widest shadow-2xl flex items-center gap-2 border border-white/30 animate-pulse">
-            <span className="w-2 h-2 rounded-full bg-emerald-400 animate-ping" />
-            <span>AUTODRIVE ACTIVE [C]</span>
+        <div className="absolute top-20 left-1/2 -translate-x-1/2 z-40 pointer-events-auto">
+          <div className="px-4 py-1.5 rounded-full bg-cyan-500/85 backdrop-blur-md text-white font-black text-xs tracking-wider shadow-2xl flex items-center gap-2.5 border border-white/30">
+            <span className="w-2 h-2 rounded-full bg-emerald-300 animate-ping" />
+            <span>{autodriveGoalLabel ? `AUTOPILOT -> ${autodriveGoalLabel}` : 'AUTODRIVE ACTIVE [C]'}</span>
+            {autodriveGoalLabel && (
+              <button
+                onClick={() => worldRef.current?.clearAutodriveGoal()}
+                className="px-2 py-0.5 rounded-full bg-black/30 hover:bg-black/50 text-[10px]"
+              >
+                Stop
+              </button>
+            )}
           </div>
+        </div>
+      )}
+
+      {/* Spectator Cam Banner */}
+      {spectatingRivalId && (
+        <div className="absolute top-28 left-1/2 -translate-x-1/2 z-40 pointer-events-auto">
+          <button
+            onClick={() => worldRef.current?.rivalManager?.setSpectateTarget('player')}
+            className="flex items-center gap-2 px-4 py-1.5 rounded-full bg-fuchsia-600/90 hover:bg-fuchsia-500 text-white font-black text-xs tracking-wider shadow-2xl border border-white/30"
+          >
+            <Eye className="w-3.5 h-3.5" />
+            <span>SPECTATING AI RIVAL • CLICK OR [TAB] FOR PLAYER</span>
+          </button>
+        </div>
+      )}
+
+      {/* Live AI Street Race Scoreboard */}
+      {activeRace && (
+        <div className="absolute top-36 sm:top-20 right-28 sm:right-40 z-30 pointer-events-auto">
+          <div className="flex items-center gap-3 px-3.5 py-2 rounded-2xl bg-slate-950/90 backdrop-blur-md border border-fuchsia-500/40 shadow-2xl text-xs">
+            <Trophy className="w-4 h-4 text-amber-400 shrink-0" />
+            <div className="flex flex-col">
+              <span className="font-black text-white">
+                {activeRace.winner
+                  ? activeRace.winner === 'player'
+                    ? `YOU WIN -> ${activeRace.stationTitle}!`
+                    : `${activeRace.rivalName} WINS!`
+                  : `RACE -> ${activeRace.stationTitle}`}
+              </span>
+              <span className="text-[11px] font-mono text-slate-300">
+                You: <b className="text-cyan-400">{activeRace.playerDistM}m</b> vs {activeRace.rivalName}:{' '}
+                <b className="text-fuchsia-400">{activeRace.rivalDistM}m</b>
+              </span>
+            </div>
+            <button
+              onClick={() => worldRef.current?.rivalManager?.clearRace()}
+              className="px-2 py-0.5 rounded-lg bg-white/10 hover:bg-white/20 text-[10px] font-bold text-slate-300"
+            >
+              End
+            </button>
+          </div>
+        </div>
+      )}
+
+      {/* On-Foot Spar AI Rival Prompt */}
+      {nearbySparRival && !isDriving && !nearbyStation && (
+        <div className="absolute bottom-24 left-1/2 -translate-x-1/2 z-30 pointer-events-auto">
+          <button
+            onClick={() => worldRef.current?.triggerPlayerSpar('kick')}
+            className="flex items-center gap-2 px-4 py-2 rounded-2xl bg-gradient-to-r from-fuchsia-500 to-rose-500 text-white font-black text-xs uppercase tracking-wider shadow-2xl border border-white/30 active:scale-95"
+          >
+            <Swords className="w-4 h-4" />
+            <span>Spar {nearbySparRival.name} ({nearbySparRival.health} HP) [K]</span>
+          </button>
         </div>
       )}
 
@@ -558,7 +728,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
             ) : (
               <>
                 <Footprints className="w-3.5 h-3.5 text-cyan-400" />
-                <span><b>W A S D:</b> Walk • <b>Space:</b> Jump • <b>F:</b> Drive (stand next to a car) • <b>M:</b> City Map & Hubs • <b>T:</b> Toggle Day/Night</span>
+                <span><b>W A S D:</b> Walk • <b>Shift:</b> Run • <b>Space:</b> Jump • <b>F:</b> Drive / Hijack Road Car • <b>M:</b> City Map & Hubs • <b>T:</b> Day/Night</span>
               </>
             )}
           </div>
@@ -605,12 +775,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
       <WorldMapModal
         isOpen={isMapOpen}
         onClose={() => setIsMapOpen(false)}
-        stations={worldRef.current?.stations || []}
+        stations={stations}
         playerPos={playerPos}
         playerYaw={playerYaw}
         isDriving={isDriving}
         timeOfDay={timeOfDay}
+        trafficPositions={trafficPositions}
+        parkedCarPositions={parkedCarPositions}
         onFastTravel={handleTeleport}
+        onTeleportCoords={(x, z) => worldRef.current?.teleportToPosition(x, 0, z)}
         onLaunchGame={onLaunchGame}
       />
     </div>

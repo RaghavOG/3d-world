@@ -73,6 +73,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
   return (
     <div
       ref={baseRef}
+      data-testid="virtual-joystick"
       onPointerDown={handlePointerDown}
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}

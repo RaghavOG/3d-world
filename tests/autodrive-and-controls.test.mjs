@@ -1,5 +1,5 @@
 /**
- * OmniPlay 3D - Autodrive, Vehicle Steering & Mobile Controls Test Suite
+ * IRAYA 3D - Autodrive, Vehicle Steering & Mobile Controls Test Suite
  * Tests Pure Pursuit sign conventions, closed-loop convergence, manual overrides,
  * and mobile pedal/joystick priority rules.
  */
@@ -201,5 +201,21 @@ describe('Autodrive Manual Override & Mobile Controls', () => {
       autoControls: { throttle: 0, steer: 0 },
     });
     assert.equal(analogTurn.steer, -0.65);
+  });
+
+  it('computes accurate CSS map heading angle (-playerYaw) for both walking and driving', () => {
+    const getMapCssDeg = (isDriving, carRotY, walkYaw) => {
+      const mapYaw = isDriving ? carRotY - Math.PI : walkYaw;
+      return ((-mapYaw * 180) / Math.PI + 360) % 360;
+    };
+
+    // Walking facing North (-Z): walkYaw = 0 => 0 deg (UP)
+    assert.equal(Math.round(getMapCssDeg(false, 0, 0)), 0);
+    // Driving facing South (+Z): carRotY = 0 => 180 deg (DOWN)
+    assert.equal(Math.round(getMapCssDeg(true, 0, 0)), 180);
+    // Driving facing East (+X): carRotY = +PI/2 => 90 deg (RIGHT)
+    assert.equal(Math.round(getMapCssDeg(true, Math.PI / 2, 0)), 90);
+    // Driving facing North (-Z): carRotY = PI => 0 deg (UP)
+    assert.equal(Math.round(getMapCssDeg(true, Math.PI, 0)), 0);
   });
 });

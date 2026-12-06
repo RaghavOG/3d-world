@@ -1,5 +1,5 @@
 /**
- * OmniPlay 3D - Automated QA Verification Test Suite
+ * IRAYA 3D - Automated QA Verification Test Suite
  * Vehicle Physics, Progressive Acceleration, Gear Mapping, Roadster Centering & Autodrive PD Loop
  */
 
@@ -7,7 +7,7 @@ import assert from 'node:assert/strict';
 import * as THREE from 'three';
 
 console.log('====================================================');
-console.log('   OmniPlay 3D - Vehicle Physics QA Verification    ');
+console.log('   IRAYA 3D - Vehicle Physics QA Verification       ');
 console.log('====================================================\n');
 
 let totalTests = 0;

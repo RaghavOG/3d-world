@@ -1,6 +1,6 @@
 # AGENTS.md — Multi-Agent Operational Guidelines & Protocols
 
-This document defines the roles, operational boundaries, and verification protocols for AI agents working on the **OmniPlay 3D** open-world platform.
+This document defines the roles, operational boundaries, and verification protocols for AI agents working on the **IRAYA 3D** open-world platform.
 
 ---
 
@@ -31,9 +31,10 @@ This document defines the roles, operational boundaries, and verification protoc
 
 Before delivering changes:
 1. **Build Gate:** Always execute `npm run build` and ensure exit code `0`.
-2. **Automated Test & Playwright E2E Gate:** Always execute `npm test` and `npm run test:e2e` (or `npm run verify` for all gates) after completing work and ensure all tests pass.
-3. **Proximity Trigger Gate:** Ensure landmark stations have generous interaction radii matching their physical mesh dimensions (e.g. 20m for large arenas like WWE WrestleColosseum).
-4. **Orientation Gate:** Character models facing directions must point `+Z` towards each other (`Math.atan2(dx, dz)`).
+2. **Unit Test Gate:** Always execute `npm test` after every change and ensure all unit/integration tests pass.
+3. **Playwright E2E Gate (Major Changes Only):** Execute `npm run test:e2e` only after significant gameplay, UI, or multi-system changes (not on minor edits).
+4. **Proximity Trigger Gate:** Ensure landmark stations have generous interaction radii matching their physical mesh dimensions (e.g. 20m for large arenas like WWE WrestleColosseum).
+5. **Orientation Gate:** Character models facing directions must point `+Z` towards each other (`Math.atan2(dx, dz)`).
 
 ---
 

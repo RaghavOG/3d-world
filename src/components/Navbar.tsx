@@ -1,7 +1,8 @@
 'use client';
 
 import React, { useState } from 'react';
-import { Volume2, VolumeX, Trophy, Grid, RotateCcw, User } from 'lucide-react';
+import Link from 'next/link';
+import { Volume2, VolumeX, Trophy, Grid, RotateCcw, User, Bot } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
 interface NavbarProps {
@@ -38,7 +39,7 @@ export const Navbar: React.FC<NavbarProps> = ({
           <div className="flex items-center gap-1.5 sm:gap-2 px-2.5 py-1 sm:px-3 sm:py-1.5 rounded-2xl bg-lounge-800/80 backdrop-blur-md border border-white/10 shadow-lg">
             <span className="flex h-2 w-2 sm:h-2.5 sm:w-2.5 rounded-full bg-lounge-accent animate-pulse" />
             <span className="font-bold tracking-wider text-xs sm:text-sm bg-gradient-to-r from-lounge-accent to-emerald-400 bg-clip-text text-transparent">
-              OMNIPLAY<span className="hidden xs:inline"> 3D</span>
+              IRAYA<span className="hidden xs:inline"> 3D</span>
             </span>
           </div>
 
@@ -72,6 +73,17 @@ export const Navbar: React.FC<NavbarProps> = ({
           >
             <RotateCcw className="w-3.5 h-3.5 sm:w-4 sm:h-4" />
           </button>
+
+          <Link
+            href="/mcp"
+            target="_blank"
+            rel="noopener noreferrer"
+            title="Open MCP Command Center in a new tab"
+            className="flex items-center gap-1 px-2 py-1 sm:px-2.5 sm:py-1.5 rounded-2xl bg-fuchsia-500/15 hover:bg-fuchsia-500/25 active:scale-95 transition-all backdrop-blur-md border border-fuchsia-500/30 text-xs font-semibold text-fuchsia-300 shadow-md"
+          >
+            <Bot className="w-3.5 h-3.5" />
+            <span className="hidden md:inline">MCP</span>
+          </Link>
 
           <button
             onClick={onOpenLeaderboard}

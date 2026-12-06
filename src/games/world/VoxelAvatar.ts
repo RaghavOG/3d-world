@@ -226,6 +226,46 @@ export const COMBAT_CLIP_INFO: Record<string, { duration: number; impact: number
 
 const smooth = (x: number) => x * x * (3 - 2 * x);
 
+/** Shared geometry & material cache across all VoxelAvatar instances (player, NPCs, citizens, drivers) */
+const AVATAR_GEO_POOL = {
+  torso: new THREE.BoxGeometry(0.52, 0.75, 0.28),
+  pocket: new THREE.BoxGeometry(0.38, 0.22, 0.05),
+  head: new THREE.BoxGeometry(0.5, 0.5, 0.5),
+  hairTop: new THREE.BoxGeometry(0.54, 0.18, 0.54),
+  hairBangs: new THREE.BoxGeometry(0.54, 0.14, 0.15),
+  eyeWhite: new THREE.BoxGeometry(0.1, 0.08, 0.01),
+  iris: new THREE.BoxGeometry(0.06, 0.08, 0.015),
+  pupil: new THREE.BoxGeometry(0.03, 0.06, 0.02),
+  band: new THREE.BoxGeometry(0.56, 0.06, 0.14),
+  earCup: new THREE.BoxGeometry(0.1, 0.22, 0.2),
+  earGlow: new THREE.BoxGeometry(0.02, 0.12, 0.12),
+  upperArm: new THREE.BoxGeometry(0.24, 0.38, 0.24),
+  foreArm: new THREE.BoxGeometry(0.22, 0.34, 0.22),
+  hand: new THREE.BoxGeometry(0.24, 0.16, 0.24),
+  thigh: new THREE.BoxGeometry(0.25, 0.38, 0.25),
+  shin: new THREE.BoxGeometry(0.23, 0.34, 0.23),
+  shoe: new THREE.BoxGeometry(0.25, 0.14, 0.34),
+};
+
+const AVATAR_MAT_CACHE = {
+  darkAccent: new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 }),
+  shoe: new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 }),
+  eyeWhite: new THREE.MeshBasicMaterial({ color: 0xffffff }),
+  iris: new THREE.MeshBasicMaterial({ color: 0x0284c7 }),
+  pupil: new THREE.MeshBasicMaterial({ color: 0x000000 }),
+  glowingCyan: new THREE.MeshBasicMaterial({ color: 0x00f0ff }),
+  stdByKey: new Map<string, THREE.MeshStandardMaterial>(),
+  getStd(color: number, roughness: number, metalness: number = 0) {
+    const k = `${color}_${roughness}_${metalness}`;
+    let m = this.stdByKey.get(k);
+    if (!m) {
+      m = new THREE.MeshStandardMaterial({ color, roughness, metalness });
+      this.stdByKey.set(k, m);
+    }
+    return m;
+  },
+};
+
 export class VoxelAvatar {
   public group: THREE.Group;
   /** Pivot at the feet (fall-over / lunge / crouch) */
@@ -281,29 +321,26 @@ export class VoxelAvatar {
     const hairColor = config.hairColor ?? 0x332211;
     const headphoneColor = config.headphoneColor ?? 0xf43f5e;
 
-    // Materials
-    const skinMat = new THREE.MeshStandardMaterial({ color: skinColor, roughness: 0.7 });
-    const hoodieMat = new THREE.MeshStandardMaterial({ color: hoodieColor, roughness: 0.5, metalness: 0.1 });
-    const darkAccentMat = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.8 });
-    const pantsMat = new THREE.MeshStandardMaterial({ color: pantsColor, roughness: 0.8 });
-    const hairMat = new THREE.MeshStandardMaterial({ color: hairColor, roughness: 0.9 });
-    const shoeMat = new THREE.MeshStandardMaterial({ color: 0xffffff, roughness: 0.5 });
-    const headphoneMat = new THREE.MeshStandardMaterial({ color: headphoneColor, roughness: 0.3, metalness: 0.6 });
-    const glowingCyanMat = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
+    // Pooled Materials (shared across all roaming bots & drivers)
+    const skinMat = AVATAR_MAT_CACHE.getStd(skinColor, 0.7);
+    const hoodieMat = AVATAR_MAT_CACHE.getStd(hoodieColor, 0.5, 0.1);
+    const darkAccentMat = AVATAR_MAT_CACHE.darkAccent;
+    const pantsMat = AVATAR_MAT_CACHE.getStd(pantsColor, 0.8);
+    const hairMat = AVATAR_MAT_CACHE.getStd(hairColor, 0.9);
+    const shoeMat = AVATAR_MAT_CACHE.shoe;
+    const headphoneMat = AVATAR_MAT_CACHE.getStd(headphoneColor, 0.3, 0.6);
+    const glowingCyanMat = AVATAR_MAT_CACHE.glowingCyan;
 
     // 1. Torso
     this.torsoGroup = new THREE.Group();
     this.torsoGroup.position.set(0, 0.85, 0);
 
-    const torsoGeo = new THREE.BoxGeometry(0.52, 0.75, 0.28);
-    this.torsoMesh = new THREE.Mesh(torsoGeo, hoodieMat);
+    this.torsoMesh = new THREE.Mesh(AVATAR_GEO_POOL.torso, hoodieMat);
     this.torsoMesh.castShadow = true;
     this.torsoMesh.receiveShadow = true;
     this.torsoGroup.add(this.torsoMesh);
 
-    // Kangaroo pocket
-    const pocketGeo = new THREE.BoxGeometry(0.38, 0.22, 0.05);
-    const pocket = new THREE.Mesh(pocketGeo, darkAccentMat);
+    const pocket = new THREE.Mesh(AVATAR_GEO_POOL.pocket, darkAccentMat);
     pocket.position.set(0, -0.15, 0.145);
     this.torsoGroup.add(pocket);
 
@@ -313,72 +350,59 @@ export class VoxelAvatar {
     this.headGroup = new THREE.Group();
     this.headGroup.position.set(0, 1.48, 0);
 
-    const headGeo = new THREE.BoxGeometry(0.5, 0.5, 0.5);
-    this.headMesh = new THREE.Mesh(headGeo, skinMat);
+    this.headMesh = new THREE.Mesh(AVATAR_GEO_POOL.head, skinMat);
     this.headMesh.castShadow = true;
     this.headGroup.add(this.headMesh);
 
-    const hairTop = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.18, 0.54), hairMat);
+    const hairTop = new THREE.Mesh(AVATAR_GEO_POOL.hairTop, hairMat);
     hairTop.position.y = 0.2;
-    const hairBangs = new THREE.Mesh(new THREE.BoxGeometry(0.54, 0.14, 0.15), hairMat);
+    const hairBangs = new THREE.Mesh(AVATAR_GEO_POOL.hairBangs, hairMat);
     hairBangs.position.set(0, 0.18, 0.22);
     this.headGroup.add(hairTop, hairBangs);
 
-    // Expressive Eyes
-    const eyeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
-    const irisMat = new THREE.MeshBasicMaterial({ color: 0x0284c7 });
-    const pupilMat = new THREE.MeshBasicMaterial({ color: 0x000000 });
-
     const createEye = (x: number) => {
-      const white = new THREE.Mesh(new THREE.BoxGeometry(0.1, 0.08, 0.01), eyeWhiteMat);
+      const white = new THREE.Mesh(AVATAR_GEO_POOL.eyeWhite, AVATAR_MAT_CACHE.eyeWhite);
       white.position.set(x, 0.02, 0.255);
-      const iris = new THREE.Mesh(new THREE.BoxGeometry(0.06, 0.08, 0.015), irisMat);
+      const iris = new THREE.Mesh(AVATAR_GEO_POOL.iris, AVATAR_MAT_CACHE.iris);
       iris.position.set(x + 0.015, 0.02, 0.256);
-      const pupil = new THREE.Mesh(new THREE.BoxGeometry(0.03, 0.06, 0.02), pupilMat);
+      const pupil = new THREE.Mesh(AVATAR_GEO_POOL.pupil, AVATAR_MAT_CACHE.pupil);
       pupil.position.set(x + 0.025, 0.02, 0.257);
       this.headGroup.add(white, iris, pupil);
     };
     createEye(-0.13);
     createEye(0.13);
 
-    // Cyber Headphones
-    const bandGeo = new THREE.BoxGeometry(0.56, 0.06, 0.14);
-    const band = new THREE.Mesh(bandGeo, headphoneMat);
+    const band = new THREE.Mesh(AVATAR_GEO_POOL.band, headphoneMat);
     band.position.set(0, 0.26, 0);
 
-    const earCupGeo = new THREE.BoxGeometry(0.1, 0.22, 0.2);
-    const leftCup = new THREE.Mesh(earCupGeo, headphoneMat);
+    const leftCup = new THREE.Mesh(AVATAR_GEO_POOL.earCup, headphoneMat);
     leftCup.position.set(-0.28, 0.04, 0);
 
-    const leftGlow = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.12), glowingCyanMat);
+    const leftGlow = new THREE.Mesh(AVATAR_GEO_POOL.earGlow, glowingCyanMat);
     leftGlow.position.set(-0.33, 0.04, 0);
 
-    const rightCup = new THREE.Mesh(earCupGeo, headphoneMat);
+    const rightCup = new THREE.Mesh(AVATAR_GEO_POOL.earCup, headphoneMat);
     rightCup.position.set(0.28, 0.04, 0);
 
-    const rightGlow = new THREE.Mesh(new THREE.BoxGeometry(0.02, 0.12, 0.12), glowingCyanMat);
+    const rightGlow = new THREE.Mesh(AVATAR_GEO_POOL.earGlow, glowingCyanMat);
     rightGlow.position.set(0.33, 0.04, 0);
 
     this.headGroup.add(band, leftCup, leftGlow, rightCup, rightGlow);
     this.upperInner.add(this.headGroup);
 
     // 3. Arms: upper arm + elbow joint (forearm & hand)
-    const upperArmGeo = new THREE.BoxGeometry(0.24, 0.38, 0.24);
-    const foreArmGeo = new THREE.BoxGeometry(0.22, 0.34, 0.22);
-    const handGeo = new THREE.BoxGeometry(0.24, 0.16, 0.24);
-
     const buildArm = (x: number) => {
       const shoulder = new THREE.Group();
       shoulder.position.set(x, 1.2, 0);
-      const upper = new THREE.Mesh(upperArmGeo, hoodieMat);
+      const upper = new THREE.Mesh(AVATAR_GEO_POOL.upperArm, hoodieMat);
       upper.position.y = -0.17;
       upper.castShadow = true;
       const elbow = new THREE.Group();
       elbow.position.y = -0.36;
-      const fore = new THREE.Mesh(foreArmGeo, hoodieMat);
+      const fore = new THREE.Mesh(AVATAR_GEO_POOL.foreArm, hoodieMat);
       fore.position.y = -0.16;
       fore.castShadow = true;
-      const hand = new THREE.Mesh(handGeo, skinMat);
+      const hand = new THREE.Mesh(AVATAR_GEO_POOL.hand, skinMat);
       hand.position.y = -0.34;
       elbow.add(fore, hand);
       shoulder.add(upper, elbow);
@@ -393,22 +417,18 @@ export class VoxelAvatar {
     this.rightForearm = ra.elbow;
 
     // 4. Legs: thigh + knee joint (shin & shoe)
-    const thighGeo = new THREE.BoxGeometry(0.25, 0.38, 0.25);
-    const shinGeo = new THREE.BoxGeometry(0.23, 0.34, 0.23);
-    const shoeGeo = new THREE.BoxGeometry(0.25, 0.14, 0.34);
-
     const buildLeg = (x: number) => {
       const hip = new THREE.Group();
       hip.position.set(x, 0.74, 0);
-      const thigh = new THREE.Mesh(thighGeo, pantsMat);
+      const thigh = new THREE.Mesh(AVATAR_GEO_POOL.thigh, pantsMat);
       thigh.position.y = -0.17;
       thigh.castShadow = true;
       const knee = new THREE.Group();
       knee.position.y = -0.36;
-      const shin = new THREE.Mesh(shinGeo, pantsMat);
+      const shin = new THREE.Mesh(AVATAR_GEO_POOL.shin, pantsMat);
       shin.position.y = -0.16;
       shin.castShadow = true;
-      const shoe = new THREE.Mesh(shoeGeo, shoeMat);
+      const shoe = new THREE.Mesh(AVATAR_GEO_POOL.shoe, shoeMat);
       shoe.position.set(0, -0.31, 0.05);
       knee.add(shin, shoe);
       hip.add(thigh, knee);

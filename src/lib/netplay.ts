@@ -11,7 +11,7 @@ import type { DataConnection, Peer as PeerType } from 'peerjs';
 
 export type NetState = 'idle' | 'opening' | 'waiting' | 'connecting' | 'connected' | 'closed' | 'error';
 
-const ID_PREFIX = 'omniplay3d-';
+const ID_PREFIX = 'iraya3d-';
 // No 0/O/1/I so codes can be read out loud
 const ALPHABET = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';
 

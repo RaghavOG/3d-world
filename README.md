@@ -1,4 +1,4 @@
-# 🏆 OmniPlay 3D: Real-World Sports & Games Lounge
+# 🏆 IRAYA 3D: Open-World 3D City & Multiplayer Sports Arenas
 
 An ultra-smooth, instant-loading 3D Web & Mobile PWA Lounge featuring **15 real-world physical and tabletop games** (8-Ball Pool, Table Tennis, Ten-Pin Bowling, Darts, Chess, Mini Golf, Basketball Free Throw, Air Hockey, and more).
 

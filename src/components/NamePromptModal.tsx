@@ -46,8 +46,14 @@ export const NamePromptModal: React.FC<NamePromptModalProps> = ({
   };
 
   return (
-    <div className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-in fade-in duration-200">
-      <div className="relative w-full max-w-md rounded-3xl bg-slate-900/95 border border-cyan-500/30 shadow-2xl shadow-cyan-500/20 p-6 text-white">
+    <div
+      onClick={() => onSkip()}
+      className="fixed inset-0 z-[70] flex items-center justify-center p-4 bg-black/65 backdrop-blur-md animate-in fade-in duration-200"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="relative w-full max-w-md rounded-3xl bg-slate-900/95 border border-cyan-500/30 shadow-2xl shadow-cyan-500/20 p-6 text-white"
+      >
         <button
           type="button"
           onClick={() => {
@@ -67,7 +73,7 @@ export const NamePromptModal: React.FC<NamePromptModalProps> = ({
           <div>
             <div className="flex items-center gap-1.5 text-[11px] font-bold uppercase tracking-wider text-cyan-400">
               <Sparkles className="w-3.5 h-3.5" />
-              <span>Welcome to OmniPlay 3D</span>
+              <span>Welcome to IRAYA 3D</span>
             </div>
             <h2 className="text-lg font-extrabold text-white">Choose a Display Name</h2>
           </div>

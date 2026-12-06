@@ -93,6 +93,7 @@ export class WWEFighter3D extends BaseGameEngine {
   private countdownT = 0;
   private lastCountdownShown = -1;
   private elapsed = 0;
+  private comboAutoApproachUntil = 0;
   private pending: Pending[] = [];
   private hitStop = 0;
   private shake = 0;
@@ -386,6 +387,45 @@ export class WWEFighter3D extends BaseGameEngine {
     this.touchMove.set(x, z);
   }
 
+  /**
+   * High-level MCP/Agent combat combo: closes distance to opponent if needed
+   * and chains timed strikes (punch -> punch -> kick / finisher).
+   */
+  public executeComboAttack(sequence?: AttackKind[]): { started: boolean; sequence: AttackKind[]; message: string } {
+    if (this.phase !== 'fight') {
+      return { started: false, sequence: [], message: `Cannot combo in phase '${this.phase}'` };
+    }
+    const f1 = this.fighters[0];
+    const f2 = this.fighters[1];
+    const steps: AttackKind[] =
+      sequence && sequence.length > 0
+        ? sequence.slice(0, 4)
+        : f1.energy >= 100
+        ? ['finisher']
+        : ['punch', 'punch', 'kick'];
+
+    const dist = f1.pos.distanceTo(f2.pos);
+    const approachDelay = dist > 2.25 ? Math.min(0.65, (dist - 1.85) / MOVE_SPEED) : 0;
+    if (approachDelay > 0) {
+      this.comboAutoApproachUntil = this.elapsed + approachDelay + 0.15;
+    }
+
+    steps.forEach((move, idx) => {
+      const delay = approachDelay + idx * 0.26;
+      this.schedule(delay, () => {
+        if (this.phase !== 'fight') return;
+        const kind: AttackKind = move === 'finisher' && f1.energy < 100 ? 'kick' : move;
+        this.localAttack(kind, 1);
+      });
+    });
+
+    return {
+      started: true,
+      sequence: steps,
+      message: `Executing WWE combo [${steps.join(' -> ')}]`,
+    };
+  }
+
   /** Camera-relative movement vector in world space from raw axes (right, forward) */
   private cameraRelative(right: number, forward: number): THREE.Vector2 {
     const fwd = new THREE.Vector2(this.target.x - this.camera.position.x, this.target.z - this.camera.position.z);
@@ -419,7 +459,16 @@ export class WWEFighter3D extends BaseGameEngine {
 
     // vs AI and online host: WASD or arrows drive Player 1
     const [wx, wz] = this.readKeyAxes(['KeyA', 'ArrowLeft'], ['KeyD', 'ArrowRight'], ['KeyW', 'ArrowUp'], ['KeyS', 'ArrowDown']);
-    f1.input.copy(this.cameraRelative(clamp1(wx + this.touchMove.x), clamp1(wz + this.touchMove.y)));
+    if (this.elapsed < this.comboAutoApproachUntil && wx === 0 && wz === 0 && this.touchMove.lengthSq() < 0.01) {
+      const toFoe = new THREE.Vector2(f2.pos.x - f1.pos.x, f2.pos.z - f1.pos.z);
+      if (toFoe.length() > 1.75) {
+        f1.input.copy(toFoe.normalize());
+      } else {
+        f1.input.set(0, 0);
+      }
+    } else {
+      f1.input.copy(this.cameraRelative(clamp1(wx + this.touchMove.x), clamp1(wz + this.touchMove.y)));
+    }
     f1.wantGuard = this.keys.has('KeyL') || this.touchGuard;
     // (the online guest's controls arrive over the network - see handleNetMessage)
   }
@@ -452,7 +501,9 @@ export class WWEFighter3D extends BaseGameEngine {
   private playClip(f: Fighter, name: string, speed = 1) {
     f.avatar.play(name, speed);
     this.net?.send({ t: 'clip', id: f.id, n: name, s: speed });
-    if (name === 'jab' || name === 'cross' || name === 'kick') {
+    if (name === 'kick') {
+      soundEngine.playTehelkaKick();
+    } else if (name === 'jab' || name === 'cross') {
       soundEngine.playPunchWhoosh();
     }
   }
@@ -512,7 +563,7 @@ export class WWEFighter3D extends BaseGameEngine {
     const dist = att.pos.distanceTo(def.pos);
     if (dist > REACH[clip]) {
       att.action = 'Missed!';
-      this.comboCount = 0;
+      if (att.id === 1) this.comboCount = 0;
       this.notifyStatus();
       return;
     }
@@ -716,7 +767,8 @@ export class WWEFighter3D extends BaseGameEngine {
     } else if (t === 'clip') {
       const f = this.fighters[(Number(m.id) || 1) - 1];
       f.avatar.play(String(m.n), Number(m.s) || 1);
-      if (m.n === 'jab' || m.n === 'cross' || m.n === 'kick') soundEngine.playPunchWhoosh();
+      if (m.n === 'kick') soundEngine.playTehelkaKick();
+      else if (m.n === 'jab' || m.n === 'cross') soundEngine.playPunchWhoosh();
     } else if (t === 'fx') {
       this.spawnFx(m.k as 'hit' | 'heavy' | 'block' | 'slam', new THREE.Vector3(Number(m.x), Number(m.y), Number(m.z)), true);
     } else if (t === 'reset') {

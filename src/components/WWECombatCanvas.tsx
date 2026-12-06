@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WWEFighter3D, CombatStatus } from '@/games/wwe/WWEFighter3D';
 import { NetSession, NetState, buildInviteLink, normaliseRoomCode } from '@/lib/netplay';
+import { mcpBridge } from '@/lib/mcpBridge';
 import { AIDifficulty } from '@/lib/types';
 import {
   Shield, Zap, Trophy, Flame, Bot, Users, Globe, Copy, Check, Link2, ArrowLeft, Loader2,
@@ -50,11 +51,16 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
   useEffect(() => {
     if (!containerRef.current) return;
     const game = new WWEFighter3D();
-    game.onCombatUpdate = (s) => setStatus(s);
+    game.onCombatUpdate = (s) => {
+      setStatus(s);
+      if (s.phase !== 'lobby') setScreen('playing');
+    };
     game.init(containerRef.current);
     gameRef.current = game;
+    mcpBridge.setWWE(game);
 
     return () => {
+      mcpBridge.setWWE(null);
       sessionRef.current?.dispose();
       sessionRef.current = null;
       game.destroy();
@@ -168,7 +174,11 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
   const dpad = (label: React.ReactNode, x: number, z: number, cls: string) => (
     <button
       onPointerDown={(e) => {
-        e.currentTarget.setPointerCapture(e.pointerId);
+        try {
+          e.currentTarget.setPointerCapture?.(e.pointerId);
+        } catch {
+          // Ignore synthetic/expired pointer capture errors
+        }
         press(x, z);
       }}
       onPointerUp={release}
@@ -393,30 +403,36 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
             </div>
           )}
 
-          {/* Touch movement pad */}
-          <div className="sm:hidden absolute bottom-6 left-4 z-30 w-40 h-40">
-            {dpad(<ChevronUp />, 0, 1, 'left-14 top-0')}
-            {dpad(<ChevronDown />, 0, -1, 'left-14 bottom-0')}
-            {dpad(<ChevronLeft />, -1, 0, 'left-0 top-14')}
-            {dpad(<ChevronRight />, 1, 0, 'right-0 top-14')}
+          {/* Touch movement pad (visible on mobile & tablet touch viewports) */}
+          <div
+            data-testid="wwe-touch-dpad"
+            className="lg:hidden absolute bottom-5 left-3 sm:left-5 z-30 w-32 h-32 sm:w-36 sm:h-36"
+          >
+            {dpad(<ChevronUp className="w-5 h-5" />, 0, 1, 'left-1/2 -translate-x-1/2 top-0 w-10 h-10 sm:w-12 sm:h-12')}
+            {dpad(<ChevronDown className="w-5 h-5" />, 0, -1, 'left-1/2 -translate-x-1/2 bottom-0 w-10 h-10 sm:w-12 sm:h-12')}
+            {dpad(<ChevronLeft className="w-5 h-5" />, -1, 0, 'left-0 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12')}
+            {dpad(<ChevronRight className="w-5 h-5" />, 1, 0, 'right-0 top-1/2 -translate-y-1/2 w-10 h-10 sm:w-12 sm:h-12')}
           </div>
 
-          {/* Combat buttons */}
-          <div className="absolute bottom-6 left-0 right-0 z-30 flex flex-col items-center gap-3 px-4 pointer-events-none">
-            <div className="flex items-center gap-2 sm:gap-4 pointer-events-auto sm:ml-0 ml-20">
+          {/* Combat buttons (2x2 compact cluster on right for mobile/tablet, centered row on desktop) */}
+          <div className="absolute bottom-5 right-3 sm:right-5 lg:left-0 lg:right-0 z-30 flex flex-col items-end lg:items-center gap-2 sm:gap-3 pointer-events-none">
+            <div
+              data-testid="wwe-combat-buttons"
+              className="grid grid-cols-2 lg:flex lg:items-center gap-2 sm:gap-3 pointer-events-auto"
+            >
               <button
                 onClick={() => gameRef.current?.localAttack('punch')}
-                className="flex flex-col items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-cyan-500 hover:bg-cyan-400 active:scale-90 text-black font-black text-xs shadow-lg shadow-cyan-500/30 transition-all"
+                className="flex flex-col items-center justify-center w-16 h-14 sm:w-20 sm:h-20 rounded-2xl bg-cyan-500 hover:bg-cyan-400 active:scale-90 text-black font-black text-xs shadow-lg shadow-cyan-500/30 transition-all"
               >
-                <span className="text-xl">🥊</span>
+                <span className="text-lg sm:text-xl">🥊</span>
                 <span>PUNCH</span>
                 <span className="text-[9px] opacity-70 font-mono">[J]</span>
               </button>
               <button
                 onClick={() => gameRef.current?.localAttack('kick')}
-                className="flex flex-col items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-90 text-black font-black text-xs shadow-lg shadow-amber-500/30 transition-all"
+                className="flex flex-col items-center justify-center w-16 h-14 sm:w-20 sm:h-20 rounded-2xl bg-amber-500 hover:bg-amber-400 active:scale-90 text-black font-black text-xs shadow-lg shadow-amber-500/30 transition-all"
               >
-                <span className="text-xl">🦵</span>
+                <span className="text-lg sm:text-xl">🦵</span>
                 <span>KICK</span>
                 <span className="text-[9px] opacity-70 font-mono">[K]</span>
               </button>
@@ -424,28 +440,29 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
                 onPointerDown={() => gameRef.current?.setTouchGuard(true)}
                 onPointerUp={() => gameRef.current?.setTouchGuard(false)}
                 onPointerLeave={() => gameRef.current?.setTouchGuard(false)}
-                className="flex flex-col items-center justify-center w-16 h-16 sm:w-20 sm:h-20 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-90 text-black font-black text-xs shadow-lg shadow-emerald-500/30 transition-all touch-none"
+                onPointerCancel={() => gameRef.current?.setTouchGuard(false)}
+                className="flex flex-col items-center justify-center w-16 h-14 sm:w-20 sm:h-20 rounded-2xl bg-emerald-500 hover:bg-emerald-400 active:scale-90 text-black font-black text-xs shadow-lg shadow-emerald-500/30 transition-all touch-none"
               >
-                <Shield className="w-5 h-5 mb-0.5" />
+                <Shield className="w-4 h-4 sm:w-5 sm:h-5 mb-0.5" />
                 <span>GUARD</span>
                 <span className="text-[9px] opacity-70 font-mono">[L]</span>
               </button>
               <button
                 disabled={(youAre === 2 ? status.p2Energy : status.p1Energy) < 100}
                 onClick={() => gameRef.current?.localAttack('finisher')}
-                className={`flex flex-col items-center justify-center w-20 h-16 sm:w-24 sm:h-20 rounded-2xl font-black text-xs transition-all shadow-xl ${
+                className={`flex flex-col items-center justify-center w-16 h-14 sm:w-24 sm:h-20 rounded-2xl font-black text-xs transition-all shadow-xl ${
                   (youAre === 2 ? status.p2Energy : status.p1Energy) >= 100
                     ? 'bg-gradient-to-tr from-amber-400 to-rose-500 text-black animate-bounce shadow-rose-500/50 cursor-pointer active:scale-90'
                     : 'bg-white/10 text-slate-500 border border-white/5 cursor-not-allowed opacity-50'
                 }`}
               >
-                <Zap className="w-5 h-5 mb-0.5 fill-current" />
+                <Zap className="w-4 h-4 sm:w-5 sm:h-5 mb-0.5 fill-current" />
                 <span>SLAM!</span>
                 <span className="text-[9px] opacity-80 font-mono">[SPACE]</span>
               </button>
             </div>
 
-            <p className="hidden sm:block text-[11px] text-slate-400 font-medium tracking-wide drop-shadow text-center">
+            <p className="hidden lg:block text-[11px] text-slate-400 font-medium tracking-wide drop-shadow text-center">
               <b>W A S D</b> move around your opponent • <b>J</b> punch (tap twice for a combo) • <b>K</b> kick • <b>L</b> hold to guard •{' '}
               <b>Space</b> finisher when the bar is full • drag to rotate the camera
             </p>

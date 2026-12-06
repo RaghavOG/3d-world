@@ -10,6 +10,8 @@ interface CityMinimapProps {
   isNight: boolean;
   isDriving: boolean;
   speed: number;
+  rivals?: Array<{ id: string; name: string; x: number; z: number }>;
+  raceFinish?: { x: number; z: number } | null;
   onToggleDayNight: () => void;
   onOpenMap?: () => void;
 }
@@ -21,6 +23,8 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   isNight,
   isDriving,
   speed,
+  rivals = [],
+  raceFinish = null,
   onToggleDayNight,
   onOpenMap,
 }) => {
@@ -34,13 +38,13 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   const isSunset = timeOfDay >= 17.2 && timeOfDay <= 19.3;
   const timePhaseLabel = isSunset ? 'Sunset' : isNight ? 'Night' : 'Daylight';
 
-  // Responsive percentage-based coordinate remapping across the 220m city district grid
-  const worldSpan = 220; // -110m to +110m visible on radar
-  const toPercentX = (x: number) => Math.max(8, Math.min(92, (x / worldSpan + 0.5) * 100));
-  const toPercentZ = (z: number) => Math.max(8, Math.min(92, (z / worldSpan + 0.5) * 100));
+  // Player-centered 200m radar (-100m to +100m around player) so radar always shows nearby roads and hubs accurately
+  const radarSpan = 200;
+  const toPercentX = (x: number) => 50 + ((x - playerPos.x) / radarSpan) * 100;
+  const toPercentZ = (z: number) => 50 + ((z - playerPos.z) / radarSpan) * 100;
 
-  const playerPctX = toPercentX(playerPos.x);
-  const playerPctZ = toPercentZ(playerPos.z);
+  const roadLinesX = [-120, 0, 40, 200];
+  const roadLinesZ = [-120, 0, 40, 200];
 
   const buildings = [
     { x: 0, z: -85, icon: '🥊', color: '#f43f5e', title: 'WWE' },
@@ -85,7 +89,10 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
           <div className="flex items-center gap-3 px-4 py-2 rounded-2xl bg-black/85 backdrop-blur-md border border-amber-500/30 shadow-2xl pointer-events-auto animate-in zoom-in-95 duration-200">
             <Gauge className="w-5 h-5 text-amber-400 animate-pulse" />
             <div className="flex flex-col items-center">
-              <span className="text-2xl font-black text-white font-mono leading-none tracking-tight">
+              <span
+                data-testid="speedometer-kmh"
+                className="text-2xl font-black text-white font-mono leading-none tracking-tight"
+              >
                 {displayKmh}
               </span>
               <span className="text-[9px] text-amber-400 font-bold uppercase tracking-widest">
@@ -132,31 +139,74 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
         </div>
 
         {/* Road representations on radar */}
-        {/* Main Avenue */}
-        <div className="absolute left-[45%] top-0 bottom-0 w-[10%] bg-slate-700/40 pointer-events-none" />
-        {/* Cross Avenue */}
-        <div className="absolute top-[45%] left-0 right-0 h-[10%] bg-slate-700/40 pointer-events-none" />
-
-        {/* Building Pins */}
-        {buildings.map((b, i) => (
+        {roadLinesX.map((rx) => (
           <div
-            key={i}
-            style={{ left: `${toPercentX(b.x)}%`, top: `${toPercentZ(b.z)}%` }}
-            className="absolute -translate-x-1/2 -translate-y-1/2 text-[9px] sm:text-[10px] transform drop-shadow pointer-events-none"
-          >
-            {b.icon}
-          </div>
+            key={`rx-${rx}`}
+            style={{ left: `${toPercentX(rx)}%` }}
+            className="absolute top-0 bottom-0 w-[6%] -translate-x-1/2 bg-slate-700/55 pointer-events-none"
+          />
+        ))}
+        {roadLinesZ.map((rz) => (
+          <div
+            key={`rz-${rz}`}
+            style={{ top: `${toPercentZ(rz)}%` }}
+            className="absolute left-0 right-0 h-[6%] -translate-y-1/2 bg-slate-700/55 pointer-events-none"
+          />
         ))}
 
-        {/* Player Indicator (Red/Cyan Arrow facing direction) */}
+        {/* Building Pins */}
+        {buildings.map((b, i) => {
+          const px = toPercentX(b.x);
+          const pz = toPercentZ(b.z);
+          if (px < -10 || px > 110 || pz < -10 || pz > 110) return null;
+          return (
+            <div
+              key={i}
+              style={{ left: `${px}%`, top: `${pz}%` }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 text-[9px] sm:text-[10px] transform drop-shadow pointer-events-none"
+            >
+              {b.icon}
+            </div>
+          );
+        })}
+
+        {/* Race Finish Target */}
+        {raceFinish && (() => {
+          const rx = toPercentX(raceFinish.x);
+          const rz = toPercentZ(raceFinish.z);
+          if (rx < -10 || rx > 110 || rz < -10 || rz > 110) return null;
+          return (
+            <div
+              style={{ left: `${rx}%`, top: `${rz}%` }}
+              className="absolute w-3.5 h-3.5 -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-amber-300 bg-amber-400/30 animate-ping pointer-events-none"
+            />
+          );
+        })()}
+
+        {/* AI Rival Pins */}
+        {rivals.map((rv) => {
+          const rx = Math.max(6, Math.min(94, toPercentX(rv.x)));
+          const rz = Math.max(6, Math.min(94, toPercentZ(rv.z)));
+          return (
+            <div
+              key={rv.id}
+              title={rv.name}
+              style={{ left: `${rx}%`, top: `${rz}%` }}
+              className="absolute w-2.5 h-2.5 -translate-x-1/2 -translate-y-1/2 rotate-45 bg-fuchsia-400 border border-white shadow-md shadow-fuchsia-500/80 pointer-events-none"
+            />
+          );
+        })}
+
+        {/* Player Indicator (Centered Cyan Arrow facing direction) */}
         <div
           style={{
-            left: `${playerPctX}%`,
-            top: `${playerPctZ}%`,
-            transform: `translate(-50%, -50%) rotate(${playerYaw}rad)`,
+            left: '50%',
+            top: '50%',
+            transform: `translate(-50%, -50%) rotate(${-playerYaw}rad)`,
           }}
-          className="absolute w-3 h-3 flex items-center justify-center pointer-events-none"
+          className="absolute w-4 h-4 flex items-center justify-center pointer-events-none"
         >
+          <div className="absolute -top-1.5 w-0 h-0 border-x-[4px] border-x-transparent border-b-[6px] border-b-cyan-300" />
           <div className="w-2 sm:w-2.5 h-2 sm:h-2.5 bg-cyan-400 rounded-full shadow-lg shadow-cyan-400/80 border border-white" />
         </div>
 

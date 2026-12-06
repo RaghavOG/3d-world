@@ -34,6 +34,8 @@ export class Connect4_3D extends BaseGameEngine {
   public currentTurn: 'YELLOW' | 'RED' = 'YELLOW';
   public isGameOver = false;
   public isAiThinking = false;
+  private lastWinner: 'YELLOW' | 'RED' | 'draw' | null = null;
+  private aiTimer: ReturnType<typeof setTimeout> | null = null;
 
   // Scores
   public scoreYellow = 0;
@@ -173,12 +175,13 @@ export class Connect4_3D extends BaseGameEngine {
 
   private createColumnTriggers() {
     this.columnDropTriggers = [];
-    const triggerGeo = new THREE.BoxGeometry(0.8, 0.8, 1.2);
+    // Full-rack height triggers so clicking/tapping anywhere on a column drops a token
+    const triggerGeo = new THREE.BoxGeometry(0.82, 4.4, 1.2);
     const triggerMat = new THREE.MeshBasicMaterial({ visible: false });
 
     for (let col = 0; col < Connect4_3D.COLS; col++) {
       const trigger = new THREE.Mesh(triggerGeo, triggerMat);
-      trigger.position.set((col - 3) * 0.85, 4.8, 0);
+      trigger.position.set((col - 3) * 0.85, 2.7, 0);
       trigger.userData = { colIndex: col };
       this.scene.add(trigger);
       this.columnDropTriggers.push(trigger);
@@ -213,6 +216,7 @@ export class Connect4_3D extends BaseGameEngine {
       if (this.canDrop(col)) {
         this.hoveredCol = col;
         if (this.ghostChip) {
+          this.ghostMaterial.color.set(this.currentTurn === 'YELLOW' ? 0xfacc15 : 0xef4444);
           this.ghostChip.position.x = (col - 3) * 0.85;
           this.ghostChip.position.y = 4.8;
           this.ghostChip.visible = true;
@@ -226,7 +230,7 @@ export class Connect4_3D extends BaseGameEngine {
   }
 
   protected onGamePointerUp(e: PointerEvent) {
-    const deltaMove = Math.hypot(e.clientX - this.prevPointerX, e.clientY - this.prevPointerY);
+    const deltaMove = Math.hypot(e.clientX - this.dragStartX, e.clientY - this.dragStartY);
     if (deltaMove > 8) return;
 
     if (this.isGameOver || this.isAiThinking) return;
@@ -251,6 +255,47 @@ export class Connect4_3D extends BaseGameEngine {
       if (this.board[col][r] === null) return r;
     }
     return -1;
+  }
+
+  /** Public read-only snapshot for HUD / MCP AI agents */
+  public getBoardSnapshot(): { board: Connect4Piece[][]; validCols: number[] } {
+    const validCols: number[] = [];
+    for (let c = 0; c < Connect4_3D.COLS; c++) {
+      if (this.canDrop(c)) validCols.push(c);
+    }
+    return {
+      board: this.board.map((col) => [...col]),
+      validCols,
+    };
+  }
+
+  /** Picks a strong tactical column for whichever turn is active */
+  public getSuggestedColumn(piece: 'YELLOW' | 'RED' = this.currentTurn): number {
+    const opp: 'YELLOW' | 'RED' = piece === 'YELLOW' ? 'RED' : 'YELLOW';
+    const validCols: number[] = [];
+    for (let c = 0; c < Connect4_3D.COLS; c++) {
+      if (this.canDrop(c)) validCols.push(c);
+    }
+    if (validCols.length === 0) return -1;
+
+    for (const c of validCols) {
+      const r = this.getLowestEmptyRow(c);
+      this.board[c][r] = piece;
+      const win = this.checkWin(piece);
+      this.board[c][r] = null;
+      if (win) return c;
+    }
+    for (const c of validCols) {
+      const r = this.getLowestEmptyRow(c);
+      this.board[c][r] = opp;
+      const win = this.checkWin(opp);
+      this.board[c][r] = null;
+      if (win) return c;
+    }
+    for (const pref of [3, 2, 4, 1, 5, 0, 6]) {
+      if (validCols.includes(pref)) return pref;
+    }
+    return validCols[0];
   }
 
   public dropToken(col: number, piece: 'YELLOW' | 'RED') {
@@ -392,6 +437,7 @@ export class Connect4_3D extends BaseGameEngine {
 
   private handleGameOver(winner: 'YELLOW' | 'RED' | 'draw', line: [number, number][] | null) {
     this.isGameOver = true;
+    this.lastWinner = winner;
 
     if (winner === 'YELLOW') {
       this.scoreYellow++;
@@ -437,7 +483,9 @@ export class Connect4_3D extends BaseGameEngine {
     this.isAiThinking = true;
     this.notifyStatus();
 
-    setTimeout(() => {
+    if (this.aiTimer) clearTimeout(this.aiTimer);
+    this.aiTimer = setTimeout(() => {
+      this.aiTimer = null;
       if (this.isGameOver) return;
       const col = this.computeBestMove();
       this.isAiThinking = false;
@@ -451,6 +499,11 @@ export class Connect4_3D extends BaseGameEngine {
       if (this.canDrop(c)) validCols.push(c);
     }
     if (validCols.length === 0) return 3;
+
+    // Easy: 65% random play, 35% tactical
+    if (this.aiDifficulty === 'easy' && Math.random() < 0.65) {
+      return validCols[Math.floor(Math.random() * validCols.length)];
+    }
 
     // 1. Can AI win on this turn?
     for (const c of validCols) {
@@ -470,7 +523,39 @@ export class Connect4_3D extends BaseGameEngine {
       if (win) return c;
     }
 
-    // 3. Center column preference (tactical heuristic)
+    // 3. Hard difficulty: 3-ply lookahead avoiding setup moves that hand opponent a win
+    if (this.aiDifficulty === 'hard') {
+      const safeCols = validCols.filter((c) => {
+        const r = this.getLowestEmptyRow(c);
+        this.board[c][r] = 'RED';
+        let handsWin = false;
+        const above = r + 1;
+        if (above < Connect4_3D.ROWS) {
+          this.board[c][above] = 'YELLOW';
+          handsWin = !!this.checkWin('YELLOW');
+          this.board[c][above] = null;
+        }
+        this.board[c][r] = null;
+        return !handsWin;
+      });
+
+      const pool = safeCols.length > 0 ? safeCols : validCols;
+      let bestCol = pool[0];
+      let bestScore = -Infinity;
+      for (const c of pool) {
+        const r = this.getLowestEmptyRow(c);
+        this.board[c][r] = 'RED';
+        const score = this.minimaxC4(2, -Infinity, Infinity, false) + (3 - Math.abs(3 - c)) * 2;
+        this.board[c][r] = null;
+        if (score > bestScore) {
+          bestScore = score;
+          bestCol = c;
+        }
+      }
+      return bestCol;
+    }
+
+    // 4. Center column preference (medium / fallback)
     const preferences = [3, 2, 4, 1, 5, 0, 6];
     for (const pref of preferences) {
       if (validCols.includes(pref)) return pref;
@@ -479,12 +564,51 @@ export class Connect4_3D extends BaseGameEngine {
     return validCols[0];
   }
 
+  private minimaxC4(depth: number, alpha: number, beta: number, maximizing: boolean): number {
+    if (this.checkWin('RED')) return 1000 + depth;
+    if (this.checkWin('YELLOW')) return -1000 - depth;
+    if (depth === 0 || this.isBoardFull()) return this.evaluateBoardC4();
+
+    const order = [3, 2, 4, 1, 5, 0, 6];
+    if (maximizing) {
+      let best = -Infinity;
+      for (const c of order) {
+        if (!this.canDrop(c)) continue;
+        const r = this.getLowestEmptyRow(c);
+        this.board[c][r] = 'RED';
+        best = Math.max(best, this.minimaxC4(depth - 1, alpha, beta, false));
+        this.board[c][r] = null;
+        alpha = Math.max(alpha, best);
+        if (beta <= alpha) break;
+      }
+      return best;
+    } else {
+      let best = Infinity;
+      for (const c of order) {
+        if (!this.canDrop(c)) continue;
+        const r = this.getLowestEmptyRow(c);
+        this.board[c][r] = 'YELLOW';
+        best = Math.min(best, this.minimaxC4(depth - 1, alpha, beta, true));
+        this.board[c][r] = null;
+        beta = Math.min(beta, best);
+        if (beta <= alpha) break;
+      }
+      return best;
+    }
+  }
+
+  private evaluateBoardC4(): number {
+    let score = 0;
+    const centerCol = 3;
+    for (let r = 0; r < Connect4_3D.ROWS; r++) {
+      if (this.board[centerCol][r] === 'RED') score += 4;
+      else if (this.board[centerCol][r] === 'YELLOW') score -= 4;
+    }
+    return score;
+  }
+
   private notifyStatus(
-    winner: 'YELLOW' | 'RED' | 'draw' | null = this.isGameOver
-      ? this.scoreYellow > this.scoreRed
-        ? 'YELLOW'
-        : 'RED'
-      : null,
+    winner: 'YELLOW' | 'RED' | 'draw' | null = this.isGameOver ? this.lastWinner : null,
     winningLine: [number, number][] | null = null
   ) {
     if (this.onStateUpdate) {
@@ -521,8 +645,13 @@ export class Connect4_3D extends BaseGameEngine {
   }
 
   public reset() {
+    if (this.aiTimer) {
+      clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
     this.board = Array.from({ length: 7 }, () => Array(6).fill(null));
     this.isGameOver = false;
+    this.lastWinner = null;
     this.isAiThinking = false;
     this.currentTurn = 'YELLOW';
 
@@ -540,5 +669,13 @@ export class Connect4_3D extends BaseGameEngine {
     this.winBeams = [];
 
     this.notifyStatus();
+  }
+
+  public destroy() {
+    if (this.aiTimer) {
+      clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
+    super.destroy();
   }
 }

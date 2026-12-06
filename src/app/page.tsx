@@ -1,17 +1,44 @@
 'use client';
 
 import React, { useEffect, useState } from 'react';
+import dynamic from 'next/dynamic';
 import { Navbar } from '@/components/Navbar';
-import { WorldCanvas } from '@/components/WorldCanvas';
-import { GameCanvas } from '@/components/GameCanvas';
-import { WWECombatCanvas } from '@/components/WWECombatCanvas';
-import { Connect4Canvas } from '@/components/Connect4Canvas';
 import { GameSelectorModal } from '@/components/GameSelectorModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { NamePromptModal } from '@/components/NamePromptModal';
 import { GameId } from '@/lib/types';
-import { ArrowLeft } from 'lucide-react';
+import { ArrowLeft, Loader2 } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
+import { mcpBridge } from '@/lib/mcpBridge';
+
+const ArenaLoader = ({ label }: { label: string }) => (
+  <div className="w-full h-full min-h-screen flex flex-col items-center justify-center bg-slate-950 text-white gap-4">
+    <div className="p-4 rounded-3xl bg-slate-900 border border-cyan-500/30 shadow-2xl shadow-cyan-500/20 flex flex-col items-center gap-3 min-w-[240px]">
+      <Loader2 className="w-8 h-8 text-cyan-400 animate-spin" />
+      <p className="text-sm font-black tracking-wider uppercase">{label}</p>
+      <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden">
+        <div className="h-full w-2/3 rounded-full bg-gradient-to-r from-cyan-400 to-emerald-400 animate-pulse" />
+      </div>
+    </div>
+  </div>
+);
+
+const WorldCanvas = dynamic(
+  () => import('@/components/WorldCanvas').then((m) => m.WorldCanvas),
+  { ssr: false, loading: () => <ArenaLoader label="Loading IRAYA 3D World..." /> }
+);
+const GameCanvas = dynamic(
+  () => import('@/components/GameCanvas').then((m) => m.GameCanvas),
+  { ssr: false, loading: () => <ArenaLoader label="Loading 3D Tic-Tac-Toe..." /> }
+);
+const WWECombatCanvas = dynamic(
+  () => import('@/components/WWECombatCanvas').then((m) => m.WWECombatCanvas),
+  { ssr: false, loading: () => <ArenaLoader label="Entering WWE Arena..." /> }
+);
+const Connect4Canvas = dynamic(
+  () => import('@/components/Connect4Canvas').then((m) => m.Connect4Canvas),
+  { ssr: false, loading: () => <ArenaLoader label="Loading 3D Connect 4..." /> }
+);
 
 export default function Home() {
   const [viewMode, setViewMode] = useState<'world' | 'game'>('world');
@@ -24,8 +51,55 @@ export default function Home() {
   const [joinCode, setJoinCode] = useState<string | undefined>(undefined);
 
   useEffect(() => {
-    const savedName = localStorage.getItem('omniplay_player_name') || '';
-    const prompted = localStorage.getItem('omniplay_name_prompted') === '1';
+    mcpBridge.start();
+    return () => mcpBridge.stop();
+  }, []);
+
+  useEffect(() => {
+    mcpBridge.setNav(
+      viewMode,
+      activeGameId,
+      (gameId) => {
+        setActiveGameId(gameId);
+        setViewMode('game');
+      },
+      () => {
+        setJoinCode(undefined);
+        setViewMode('world');
+      }
+    );
+  }, [viewMode, activeGameId]);
+
+  useEffect(() => {
+    const readCookie = (key: string): string => {
+      const match = document.cookie.match(new RegExp(`(?:^|; )${key}=([^;]*)`));
+      return match ? decodeURIComponent(match[1]) : '';
+    };
+
+    let savedName = '';
+    let prompted = false;
+    try {
+      savedName =
+        localStorage.getItem('iraya_player_name') ||
+        localStorage.getItem('omniplay_player_name') ||
+        readCookie('iraya_player_name') ||
+        '';
+      prompted =
+        localStorage.getItem('iraya_name_prompted') === '1' ||
+        localStorage.getItem('omniplay_name_prompted') === '1' ||
+        readCookie('iraya_name_prompted') === '1';
+
+      if (savedName) {
+        localStorage.setItem('iraya_player_name', savedName);
+        localStorage.setItem('iraya_name_prompted', '1');
+      } else if (prompted) {
+        localStorage.setItem('iraya_name_prompted', '1');
+      }
+    } catch {
+      savedName = readCookie('iraya_player_name');
+      prompted = readCookie('iraya_name_prompted') === '1';
+    }
+
     if (savedName) setPlayerName(savedName);
 
     const code = new URLSearchParams(window.location.search).get('join');
@@ -34,24 +108,36 @@ export default function Home() {
       window.history.replaceState(null, '', window.location.pathname);
       setActiveGameId('wwe-fighters');
       setViewMode('game');
-    } else if (!prompted) {
+    } else if (!prompted && !savedName) {
       setIsNameModalOpen(true);
     }
   }, []);
 
+  const persistNamePrefs = (name: string | null) => {
+    const maxAge = 60 * 60 * 24 * 365;
+    try {
+      if (name) {
+        localStorage.setItem('iraya_player_name', name);
+        document.cookie = `iraya_player_name=${encodeURIComponent(name)}; max-age=${maxAge}; path=/; SameSite=Lax`;
+      } else if (name === '') {
+        localStorage.removeItem('iraya_player_name');
+        document.cookie = `iraya_player_name=; max-age=0; path=/; SameSite=Lax`;
+      }
+      localStorage.setItem('iraya_name_prompted', '1');
+      document.cookie = `iraya_name_prompted=1; max-age=${maxAge}; path=/; SameSite=Lax`;
+    } catch {
+      document.cookie = `iraya_name_prompted=1; max-age=${maxAge}; path=/; SameSite=Lax`;
+    }
+  };
+
   const handleSaveName = (name: string) => {
     setPlayerName(name);
-    if (name) {
-      localStorage.setItem('omniplay_player_name', name);
-    } else {
-      localStorage.removeItem('omniplay_player_name');
-    }
-    localStorage.setItem('omniplay_name_prompted', '1');
+    persistNamePrefs(name);
     setIsNameModalOpen(false);
   };
 
   const handleSkipName = () => {
-    localStorage.setItem('omniplay_name_prompted', '1');
+    persistNamePrefs(null);
     setIsNameModalOpen(false);
   };
 
@@ -85,7 +171,7 @@ export default function Home() {
         onOpenLeaderboard={() => setIsLeaderboardOpen(true)}
         onResetGame={() => {
           if (viewMode === 'game') {
-            window.dispatchEvent(new CustomEvent('omniplay:reset'));
+            window.dispatchEvent(new CustomEvent('iraya:reset'));
           }
         }}
       />
@@ -98,7 +184,7 @@ export default function Home() {
           {/* Back to 3D World Lounge Button */}
           <button
             onClick={handleReturnToLounge}
-            className="fixed top-16 left-4 z-40 flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-lounge-800/90 hover:bg-lounge-800 active:scale-95 backdrop-blur-md border border-white/10 text-xs font-bold text-slate-200 hover:text-white shadow-xl transition-all"
+            className="fixed top-16 left-4 z-[45] flex items-center gap-2 px-3.5 py-1.5 rounded-2xl bg-lounge-800/90 hover:bg-lounge-800 active:scale-95 backdrop-blur-md border border-white/10 text-xs font-bold text-slate-200 hover:text-white shadow-xl transition-all"
           >
             <ArrowLeft className="w-4 h-4 text-cyan-400" />
             <span>Exit to 3D City</span>

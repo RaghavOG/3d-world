@@ -1,12 +1,13 @@
 import * as THREE from 'three';
 import { GameId } from '@/lib/types';
 import { soundEngine } from '@/lib/soundEngine';
+import { mcpBridge } from '@/lib/mcpBridge';
 import { VoxelAvatar } from './VoxelAvatar';
 import { VoxelVehicle } from './VoxelVehicle';
 import { AssetLoader, ASSET_KEYS } from './AssetLoader';
 import { ChunkManager } from './ChunkManager';
 import { TrafficManager } from './traffic/TrafficManager';
-import { WorldRoadLane } from './traffic/TrafficVehicle';
+import { TrafficVehicle, WorldRoadLane } from './traffic/TrafficVehicle';
 import { PhysicsWorld } from './physics/PhysicsWorld';
 import { CollisionSystem } from './physics/CollisionSystem';
 import { VehiclePhysics } from './physics/VehiclePhysics';
@@ -14,6 +15,7 @@ import { CAR_SPECS, CarSpec } from './physics/CarSpecs';
 import type RAPIER from '@dimforge/rapier3d-compat';
 import { PlayerPhysics } from './physics/PlayerPhysics';
 import { NPCManager, WorldNPC } from './NPCManager';
+import { RivalAgentManager } from './RivalAgentManager';
 
 export interface StationData {
   id: GameId;
@@ -58,6 +60,7 @@ export class LoungeWorld {
   public pitch = 0.14;
   public speed = 8.5;
   public isSprinting = false;
+  public mobileSprinting = false;
   public isJumping = false;
   public verticalVelocity = 0;
 
@@ -65,9 +68,18 @@ export class LoungeWorld {
   /** Currently relevant car: the one being driven, otherwise the nearest one */
   public playerCar!: VoxelVehicle;
   public activeSpec: CarSpec = CAR_SPECS[0];
-  public cars: { car: VoxelVehicle; spec: CarSpec; parkedBody: RAPIER.RigidBody | null }[] = [];
+  public cars: { car: VoxelVehicle; spec: CarSpec; parkedBody: RAPIER.RigidBody | null; isHijacked?: boolean }[] = [];
   public nearCarName = '';
+  public isNearTrafficCar = false;
   public readonly carEnterRange = 5.5;
+  public readonly trafficHijackRange = 7.2;
+  private nearTrafficCar: TrafficVehicle | null = null;
+  private hijackAnim: {
+    t: number;
+    duration: number;
+    startPos: THREE.Vector3;
+    targetEntry: { car: VoxelVehicle; spec: CarSpec; parkedBody: RAPIER.RigidBody | null };
+  } | null = null;
   public vehiclePhysics!: VehiclePhysics;
   public playerPhysics!: PlayerPhysics;
   public isDriving = false;
@@ -75,6 +87,9 @@ export class LoungeWorld {
   private carProximityRing!: THREE.Mesh;
   public isAutodrive = false;
   public activeAutodriveLane: WorldRoadLane | null = null;
+  public autodriveTarget: THREE.Vector3 | null = null;
+  public autodriveTargetLabel: string | null = null;
+  public playerHealth = 100;
 
   private cameraDistance = 5.2;
   private cameraHeight = 2.6;
@@ -96,10 +111,12 @@ export class LoungeWorld {
   public currentNearbyStation: StationData | null = null;
   public onProximityChange?: (station: StationData | null) => void;
   public onDrivingChange?: (isDriving: boolean) => void;
-  public onCarProximityChange?: (near: boolean, carName?: string) => void;
+  public onCarProximityChange?: (near: boolean, carName?: string, isTraffic?: boolean) => void;
   public onTimeChange?: (hours: number, isNight: boolean) => void;
   public npcManager!: NPCManager;
+  public rivalManager!: RivalAgentManager;
   public onNpcChange?: (npc: WorldNPC | null) => void;
+  public onWorldReady?: () => void;
 
   // Pointer dragging
   private activeCameraPointerId: number | null = null;
@@ -264,11 +281,18 @@ export class LoungeWorld {
     this.npcManager.onNpcProximityChange = (npc) => {
       if (this.onNpcChange) this.onNpcChange(npc);
     };
+    this.rivalManager = new RivalAgentManager(this.scene);
     this.loadRealisticGlbAssets();
     this.setupEventListeners();
 
     this.updateDayNightCycle(0);
     this.animate();
+
+    // Signal world is playable immediately while GLB packs & distant chunks stream in background
+    requestAnimationFrame(() => {
+      this.chunkManager.processChunkQueue();
+      this.onWorldReady?.();
+    });
   }
 
   private async loadRealisticGlbAssets() {
@@ -291,11 +315,11 @@ export class LoungeWorld {
         }
       }
 
-      // 2b. Mount GLB bodies on the other cars of the garage
+      // 2b. Mount GLB bodies on the other cars of the garage & warm fit cache for instant zero-lag hijacks
       this.cars.forEach((entry) => {
         if (!entry.spec.modelKey) return;
         const glb = loader.cloneModel(entry.spec.modelKey);
-        if (glb) entry.car.setCustomModel(glb, entry.spec.modelLength ?? 4.5);
+        if (glb) entry.car.setCustomModel(glb, entry.spec.modelLength ?? 4.5, entry.spec.modelKey);
       });
 
       // Preload roadside verge markers
@@ -475,8 +499,8 @@ export class LoungeWorld {
       this.sunLight.intensity = 1.8;
       this.starField.visible = true;
 
-      this.playerCar.leftHeadlightSpot.intensity = 16;
-      this.playerCar.rightHeadlightSpot.intensity = 16;
+      if (this.playerCar.leftHeadlightSpot) this.playerCar.leftHeadlightSpot.intensity = 16;
+      if (this.playerCar.rightHeadlightSpot) this.playerCar.rightHeadlightSpot.intensity = 16;
     } else if (isSunset || isSunrise) {
       this.scene.background = new THREE.Color(0xf97316);
       if (this.scene.fog) {
@@ -514,8 +538,8 @@ export class LoungeWorld {
       this.sunLight.intensity = 2.4;
       this.starField.visible = false;
 
-      this.playerCar.leftHeadlightSpot.intensity = 0.5;
-      this.playerCar.rightHeadlightSpot.intensity = 0.5;
+      if (this.playerCar.leftHeadlightSpot) this.playerCar.leftHeadlightSpot.intensity = 0.5;
+      if (this.playerCar.rightHeadlightSpot) this.playerCar.rightHeadlightSpot.intensity = 0.5;
     }
 
     if (this.onTimeChange) {
@@ -539,20 +563,19 @@ export class LoungeWorld {
     this.avatar.group.add(avatarAura);
     this.scene.add(this.avatar.group);
 
-    // Park sports car on the scenic roadside shoulder beside the player
-    // A small garage of four cars parked in a row beside the spawn point
-    const garage: { x: number; z: number }[] = [
-      { x: 3.6, z: 160 },
-      { x: 3.6, z: 168 },
-      { x: -3.6, z: 160 },
-      { x: -3.6, z: 168 },
+    // Park the 4 garage cars along the scenic highway shoulders with clear lanes ahead
+    const garage: { x: number; z: number; yaw: number }[] = [
+      { x: 4.2, z: 164, yaw: 0 },
+      { x: 4.2, z: 154, yaw: 0 },
+      { x: -4.2, z: 154, yaw: Math.PI },
+      { x: -4.2, z: 164, yaw: Math.PI },
     ];
     this.cars = CAR_SPECS.map((spec, i) => {
-      const car = new VoxelVehicle(spec.color);
+      const car = new VoxelVehicle(spec.color, { enableSpotLights: i === 0 });
       car.maxSpeed = spec.maxSpeed;
       car.group.position.set(garage[i].x, 0, garage[i].z);
       car.group.rotation.order = 'YXZ';
-      car.group.rotation.set(0, 0, 0);
+      car.group.rotation.set(0, garage[i].yaw, 0);
       this.scene.add(car.group);
       return { car, spec, parkedBody: null };
     });
@@ -860,7 +883,7 @@ export class LoungeWorld {
       ctx.fillStyle = '#38bdf8';
       ctx.font = 'bold 24px sans-serif';
       ctx.textAlign = 'center';
-      ctx.fillText('✦   OMNIPLAY 3D OPEN WORLD   ✦', 512, 78);
+      ctx.fillText('✦   IRAYA 3D OPEN WORLD   ✦', 512, 78);
 
       // Giant Glowing Center Title
       const textGrad = ctx.createLinearGradient(0, 100, 0, 185);
@@ -871,7 +894,7 @@ export class LoungeWorld {
       ctx.font = '900 62px sans-serif';
       ctx.shadowColor = 'rgba(245, 158, 11, 0.8)';
       ctx.shadowBlur = 24;
-      ctx.fillText('WELCOME TO OMNIPLAY 3D', 512, 175);
+      ctx.fillText('WELCOME TO IRAYA 3D', 512, 175);
       ctx.shadowBlur = 0;
 
       // Subtitle
@@ -1152,7 +1175,7 @@ export class LoungeWorld {
     }
   }
 
-  /** Nearest car within reach of the on-foot player (null when none is close enough) */
+  /** Nearest parked/player car within reach of the on-foot player */
   public findNearestCar(maxRange: number = this.carEnterRange) {
     let best: (typeof this.cars)[number] | null = null;
     let bestDist = maxRange;
@@ -1166,11 +1189,42 @@ export class LoungeWorld {
     return best;
   }
 
+  /** Nearest live AI traffic car on the road within hijack reach */
+  public findNearestTrafficCar(maxRange: number = this.trafficHijackRange): TrafficVehicle | null {
+    if (!this.trafficManager) return null;
+    let best: TrafficVehicle | null = null;
+    let bestDist = maxRange;
+    for (const tv of this.trafficManager.vehicles) {
+      if (tv.isDespawned || tv.isBeingHijacked) continue;
+      const d = this.playerPosition.distanceTo(tv.group.position);
+      if (d < bestDist) {
+        bestDist = d;
+        best = tv;
+      }
+    }
+    return best;
+  }
+
+  public setMobileSprint(active: boolean) {
+    this.mobileSprinting = active;
+  }
+
+  public getMapYaw(): number {
+    if (this.isDriving && this.playerCar) {
+      return this.playerCar.group.rotation.y - Math.PI;
+    }
+    return this.yaw;
+  }
+
   public toggleDriveMode() {
+    if (this.hijackAnim) return;
+
     if (this.isDriving) {
       this.isDriving = false;
       this.isAutodrive = false;
       this.activeAutodriveLane = null;
+      this.autodriveTarget = null;
+      this.autodriveTargetLabel = null;
       soundEngine.stopCarEngine();
       soundEngine.setTireScreech(false);
       this.avatar.setSittingPose(false);
@@ -1194,8 +1248,8 @@ export class LoungeWorld {
 
       this.playerPosition.copy(exitPos);
       this.avatar.group.position.copy(this.playerPosition);
-      this.yaw = carYaw;
-      this.avatar.group.rotation.set(0, this.yaw, 0);
+      this.yaw = carYaw + Math.PI;
+      this.avatar.group.rotation.set(0, carYaw, 0);
       this.avatar.group.visible = true;
 
       // Clear input states to prevent sticky movement or drift upon dismounting
@@ -1216,38 +1270,255 @@ export class LoungeWorld {
       if (this.onDrivingChange) this.onDrivingChange(false);
       this.checkProximity();
     } else {
-      // Only possible when standing next to a car
-      const target = this.findNearestCar();
-      if (!target) {
+      const parkedTarget = this.findNearestCar();
+      const trafficTarget = this.findNearestTrafficCar();
+
+      // Choose whichever car is closer (parked garage car or running road traffic car)
+      const parkedDist = parkedTarget
+        ? this.playerPosition.distanceTo(parkedTarget.car.group.position)
+        : Infinity;
+      const trafficDist = trafficTarget
+        ? this.playerPosition.distanceTo(trafficTarget.group.position)
+        : Infinity;
+
+      if (trafficTarget && trafficDist < parkedDist) {
+        this.startTrafficHijack(trafficTarget);
+        return;
+      }
+
+      if (!parkedTarget) {
         soundEngine.playThud(0.05, 220);
         return;
       }
 
-      this.playerCar = target.car;
-      this.activeSpec = target.spec;
-      this.isDriving = true;
-      this.nearCarName = '';
-      if (this.isNearCar) {
-        this.isNearCar = false;
-        if (this.onCarProximityChange) this.onCarProximityChange(false);
+      this.enterVehicle(parkedTarget);
+    }
+  }
+
+  private enterVehicle(target: { car: VoxelVehicle; spec: CarSpec; parkedBody: RAPIER.RigidBody | null }) {
+    target.car.setDoorOpen(0);
+    this.playerCar = target.car;
+    this.activeSpec = target.spec;
+    this.nearTrafficCar = null;
+    this.isNearTrafficCar = false;
+    this.isDriving = true;
+    this.nearCarName = '';
+    if (this.isNearCar) {
+      this.isNearCar = false;
+      if (this.onCarProximityChange) this.onCarProximityChange(false, '', false);
+    }
+
+    soundEngine.startCarEngine();
+    this.avatar.setSittingPose(true);
+    this.avatar.group.rotation.set(0, 0, 0);
+    this.avatar.group.position.set(0, 0.28, -0.15);
+    this.playerCar.group.add(this.avatar.group);
+
+    this.unparkCar(target);
+    if (this.vehiclePhysics) {
+      const carPos = this.playerCar.group.position;
+      this.vehiclePhysics.applySpec(target.spec);
+      this.vehiclePhysics.setActive(true);
+      this.vehiclePhysics.setPosition(carPos.x, carPos.y, carPos.z, this.playerCar.group.rotation.y);
+    }
+    this.playerCar.maxSpeed = target.spec.maxSpeed;
+
+    if (this.onDrivingChange) this.onDrivingChange(true);
+  }
+
+  /**
+   * Hijacks any live traffic car on the road: stops it, pulls the NPC driver out onto
+   * the street to flee, and animates the player hopping into the driver's seat.
+   */
+  private startTrafficHijack(tv: TrafficVehicle) {
+    tv.isBeingHijacked = true;
+    tv.speed = 0;
+
+    const carPos = tv.group.position.clone();
+    const carYaw = tv.group.rotation.y;
+    const spec = tv.spec;
+
+    // 1. Convert the traffic vehicle into a drivable VoxelVehicle without SpotLights or unused procedural geometry
+    const newCar = new VoxelVehicle(spec.color, { enableSpotLights: false, skipProcedural: true });
+    newCar.maxSpeed = spec.maxSpeed;
+    newCar.group.position.copy(carPos);
+    newCar.group.rotation.order = 'YXZ';
+    newCar.group.rotation.set(0, carYaw, 0);
+
+    const loader = AssetLoader.getInstance();
+    if (spec.id === 'roadster') {
+      const glb = loader.cloneModel(ASSET_KEYS.SEDAN_SPORTS);
+      if (glb) newCar.setCustomModel(glb, 4.4, ASSET_KEYS.SEDAN_SPORTS);
+    } else if (spec.modelKey) {
+      const glb = loader.cloneModel(spec.modelKey);
+      if (glb) newCar.setCustomModel(glb, spec.modelLength ?? 4.5, spec.modelKey);
+    }
+    this.scene.add(newCar.group);
+
+    const entry = { car: newCar, spec, parkedBody: null, isHijacked: true };
+    this.cars.push(entry);
+    this.pruneAbandonedHijackedCars();
+
+    // 2. Eject the city driver out of the driver-side door onto the road/sidewalk
+    const driverAvatar = tv.detachDriver();
+    tv.dispose();
+    if (this.trafficManager) {
+      this.trafficManager.vehicles = this.trafficManager.vehicles.filter((v) => v !== tv);
+    }
+
+    if (driverAvatar && this.npcManager) {
+      const driverDoorPos = new THREE.Vector3(-1.4, 0, 0)
+        .applyAxisAngle(THREE.Object3D.DEFAULT_UP, carYaw)
+        .add(carPos);
+      driverDoorPos.y = 0;
+      this.npcManager.spawnEjectedDriver(driverAvatar, driverDoorPos, carYaw);
+    }
+
+    soundEngine.playThud(0.32, 115);
+
+    // 3. Animate player running/hopping into the driver seat
+    this.nearTrafficCar = null;
+    this.isNearTrafficCar = false;
+    this.isNearCar = false;
+    this.nearCarName = '';
+    if (this.onCarProximityChange) this.onCarProximityChange(false, '', false);
+
+    this.hijackAnim = {
+      t: 0,
+      duration: 0.48,
+      startPos: this.playerPosition.clone(),
+      targetEntry: entry,
+    };
+  }
+
+  /**
+   * High-level goal: hijack the nearest moving traffic car (or enter nearest parked car).
+   */
+  public hijackNearestCarGoal(maxRange: number = 45): { ok: boolean; message: string; carName?: string } {
+    if (this.hijackAnim) return { ok: false, message: 'Already boarding a vehicle' };
+    if (this.isDriving) return { ok: true, message: `Already driving ${this.activeSpec.name}`, carName: this.activeSpec.name };
+
+    const trafficTarget = this.findNearestTrafficCar(maxRange);
+    if (trafficTarget) {
+      const dist = this.playerPosition.distanceTo(trafficTarget.group.position);
+      if (dist > this.trafficHijackRange - 1.0) {
+        const approachPos = new THREE.Vector3(-2.0, 0, 0)
+          .applyAxisAngle(THREE.Object3D.DEFAULT_UP, trafficTarget.group.rotation.y)
+          .add(trafficTarget.group.position);
+        approachPos.y = 0;
+        this.playerPosition.copy(approachPos);
+        this.avatar.group.position.copy(approachPos);
+        this.playerPhysics?.setPosition(approachPos.x, 0, approachPos.z);
       }
+      this.startTrafficHijack(trafficTarget);
+      return { ok: true, message: `Hijacking moving ${trafficTarget.spec.name}`, carName: trafficTarget.spec.name };
+    }
 
-      soundEngine.startCarEngine();
-      this.avatar.setSittingPose(true);
-      this.avatar.group.rotation.set(0, 0, 0);
-      this.avatar.group.position.set(0, 0.28, -0.15);
-      this.playerCar.group.add(this.avatar.group);
+    const parked = this.findNearestCar(maxRange);
+    if (parked) {
+      this.enterVehicle(parked);
+      return { ok: true, message: `Entered ${parked.spec.name}`, carName: parked.spec.name };
+    }
 
-      this.unparkCar(target);
-      if (this.vehiclePhysics) {
-        const carPos = this.playerCar.group.position;
-        this.vehiclePhysics.applySpec(target.spec);
-        this.vehiclePhysics.setActive(true);
-        this.vehiclePhysics.setPosition(carPos.x, carPos.y, carPos.z, this.playerCar.group.rotation.y);
+    return { ok: false, message: `No traffic or parked vehicle within ${maxRange}m` };
+  }
+
+  /**
+   * High-level goal: drive autonomously to a Gaming Hub or world (x, z) target.
+   * Automatically boards the nearest vehicle (or recalls the starter Roadster) if on foot.
+   */
+  public driveToGoal(opts: { stationId?: GameId; x?: number; z?: number }): { ok: boolean; message: string; targetLabel: string } {
+    let dest: THREE.Vector3 | null = null;
+    let label = 'Destination';
+
+    if (opts.stationId) {
+      const st = this.stations.find((s) => s.id === opts.stationId);
+      if (!st) return { ok: false, message: `Unknown stationId: ${opts.stationId}`, targetLabel: label };
+      dest = (st.entrancePosition ?? st.position).clone();
+      label = st.title;
+    } else if (typeof opts.x === 'number' && typeof opts.z === 'number') {
+      dest = new THREE.Vector3(opts.x, 0, opts.z);
+      label = `(${Math.round(opts.x)}, ${Math.round(opts.z)})`;
+    } else {
+      return { ok: false, message: 'Provide stationId or x & z', targetLabel: label };
+    }
+
+    if (!this.isDriving) {
+      const parked = this.findNearestCar(35);
+      const traffic = this.findNearestTrafficCar(35);
+      if (traffic && (!parked || this.playerPosition.distanceTo(traffic.group.position) < this.playerPosition.distanceTo(parked.car.group.position))) {
+        this.hijackNearestCarGoal(35);
+      } else if (parked) {
+        this.enterVehicle(parked);
+      } else if (this.cars[0]) {
+        const entry = this.cars[0];
+        this.unparkCar(entry);
+        entry.car.group.position.set(this.playerPosition.x + 2.5, 0, this.playerPosition.z);
+        entry.car.group.rotation.set(0, Math.atan2(dest.x - this.playerPosition.x, dest.z - this.playerPosition.z), 0);
+        this.enterVehicle(entry);
       }
-      this.playerCar.maxSpeed = target.spec.maxSpeed;
+    }
 
-      if (this.onDrivingChange) this.onDrivingChange(true);
+    this.autodriveTarget = dest;
+    this.autodriveTargetLabel = label;
+    this.activeAutodriveLane = null;
+    this.isAutodrive = true;
+    soundEngine.playPlace('O');
+    return { ok: true, message: `Autopilot engaged -> ${label}`, targetLabel: label };
+  }
+
+  public clearAutodriveGoal() {
+    this.autodriveTarget = null;
+    this.autodriveTargetLabel = null;
+    this.activeAutodriveLane = null;
+    this.isAutodrive = false;
+  }
+
+  /** Lets the player throw a kick/punch against any nearby on-foot AI Rival */
+  public triggerPlayerSpar(kind: 'punch' | 'kick' = 'kick'): { hit: boolean; rivalName?: string; ko?: boolean } {
+    if (this.isDriving || this.hijackAnim || !this.rivalManager) return { hit: false };
+    this.avatar.play(kind === 'kick' ? 'kick' : 'cross', 1.2);
+    if (kind === 'kick') soundEngine.playTehelkaKick();
+    else soundEngine.playPunchWhoosh();
+    return this.rivalManager.playerStrikeNearestRival(this.playerPosition, this.yaw);
+  }
+
+  /** Called when an AI Rival hits the on-foot player */
+  public applyRivalHitToPlayer = (damage: number, knockDir: THREE.Vector3, kind: 'punch' | 'kick') => {
+    this.playerHealth = Math.max(0, this.playerHealth - damage);
+    this.avatar.play(kind === 'kick' ? 'hit_heavy' : 'hit', 1);
+    if (kind === 'kick') soundEngine.playKickHit();
+    else soundEngine.playPunchHit();
+    if (!this.isDriving) {
+      const push = kind === 'kick' ? 1.8 : 1.0;
+      this.playerPosition.addScaledVector(knockDir, push);
+      this.playerPosition.y = 0;
+      this.avatar.group.position.copy(this.playerPosition);
+      this.playerPhysics?.setPosition(this.playerPosition.x, 0, this.playerPosition.z);
+    }
+    if (this.playerHealth <= 0) {
+      setTimeout(() => {
+        this.playerHealth = 100;
+      }, 3000);
+    }
+  };
+
+  /**
+   * Keeps Rapier physics lean by capping hijacked road cars to the 4 most recent
+   * and removing un-driven hijacked cars once they fall > 150m behind the player.
+   */
+  private pruneAbandonedHijackedCars() {
+    const activePos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
+    const hijacked = this.cars.filter((c) => c.isHijacked && c.car !== this.playerCar);
+
+    for (const c of hijacked) {
+      const dist = c.car.group.position.distanceTo(activePos);
+      const overCap = this.cars.filter((x) => x.isHijacked).length > 4;
+      if (dist > 150 || overCap) {
+        this.unparkCar(c);
+        this.scene.remove(c.car.group);
+        this.cars = this.cars.filter((x) => x !== c);
+      }
     }
   }
 
@@ -1297,8 +1568,26 @@ export class LoungeWorld {
       this.isAutodrive = !this.isAutodrive;
       if (!this.isAutodrive) {
         this.activeAutodriveLane = null;
+        this.autodriveTarget = null;
+        this.autodriveTargetLabel = null;
       }
       soundEngine.playPlace(this.isAutodrive ? 'O' : 'X');
+      return;
+    }
+    if (e.code === 'Tab') {
+      const spec = this.rivalManager?.getSpectatedCameraTarget();
+      if (spec) {
+        e.preventDefault();
+        this.rivalManager.setSpectateTarget('player');
+        return;
+      } else if (this.rivalManager?.rivals.size > 0) {
+        e.preventDefault();
+        this.rivalManager.setSpectateTarget('rival');
+        return;
+      }
+    }
+    if ((e.code === 'KeyK' || e.code === 'KeyJ') && !this.isDriving) {
+      this.triggerPlayerSpar(e.code === 'KeyK' ? 'kick' : 'punch');
       return;
     }
     if ((e.code === 'KeyR' || key === 'r') && this.isDriving) {
@@ -1530,6 +1819,33 @@ export class LoungeWorld {
     // Car forward direction vector in world space (+Z rotated by carRot)
     const carForward = new THREE.Vector3(Math.sin(carRot), 0, Math.cos(carRot));
 
+    // Goal-seeking arrival check when navigating to a specific destination
+    if (this.autodriveTarget) {
+      const distGoal = carPos.distanceTo(this.autodriveTarget);
+      if (distGoal < 10.5) {
+        const arrivedLabel = this.autodriveTargetLabel || 'Destination';
+        this.autodriveTarget = null;
+        this.autodriveTargetLabel = null;
+        this.activeAutodriveLane = null;
+        this.isAutodrive = false;
+        soundEngine.playWin();
+        void arrivedLabel;
+        return { throttle: -0.6, steer: 0 };
+      }
+
+      // Final approach (< 28m): leave highway lane and steer straight into destination entrance
+      if (distGoal < 28.0) {
+        const dxG = this.autodriveTarget.x - carPos.x;
+        const dzG = this.autodriveTarget.z - carPos.z;
+        const cosR = Math.cos(carRot);
+        const sinR = Math.sin(carRot);
+        const lx = dxG * cosR - dzG * sinR;
+        const lz = dxG * sinR + dzG * cosR;
+        const steerG = lz < 0 ? (lx >= 0 ? -0.85 : 0.85) : THREE.MathUtils.clamp(-(2.0 * lx) / Math.max(2, lx * lx + lz * lz) * 3.8, -0.85, 0.85);
+        return { throttle: distGoal < 16 ? 0.32 : 0.55, steer: steerG };
+      }
+    }
+
     const allLanes = this.getAllRoadLanes();
     if (allLanes.length === 0) {
       return { throttle: 0.5, steer: 0 };
@@ -1560,9 +1876,16 @@ export class LoungeWorld {
         });
 
         if (candidates.length > 0) {
-          // Prefer straight-ahead continuation
-          const straight = candidates.find((c) => c.direction.dot(lane!.direction) > 0.7);
-          lane = straight || candidates[Math.floor(Math.random() * candidates.length)];
+          if (this.autodriveTarget) {
+            candidates.sort(
+              (a, b) => a.worldEnd.distanceTo(this.autodriveTarget!) - b.worldEnd.distanceTo(this.autodriveTarget!)
+            );
+            lane = candidates[0];
+          } else {
+            // Prefer straight-ahead continuation
+            const straight = candidates.find((c) => c.direction.dot(lane!.direction) > 0.7);
+            lane = straight || candidates[Math.floor(Math.random() * candidates.length)];
+          }
           this.activeAutodriveLane = lane;
         } else {
           lane = null; // Re-evaluate nearest lane
@@ -1578,8 +1901,11 @@ export class LoungeWorld {
       for (const candidate of allLanes) {
         const { lateralDist, headingAlign, projDist } = evaluateLane(candidate);
         if (projDist >= -8 && projDist <= candidate.length + 8) {
-          // Weighted score: distance penalty + alignment reward
-          const score = lateralDist - headingAlign * 5.5;
+          const goalBias = this.autodriveTarget
+            ? candidate.worldEnd.distanceTo(this.autodriveTarget) * 0.45
+            : 0;
+          // Weighted score: distance penalty + alignment reward + optional destination bias
+          const score = lateralDist - headingAlign * 5.5 + goalBias;
           if (score < lowestScore) {
             lowestScore = score;
             bestLane = candidate;
@@ -1684,7 +2010,31 @@ export class LoungeWorld {
       }
     });
 
-    if (this.isDriving) {
+    if (this.hijackAnim) {
+      this.hijackAnim.t += delta;
+      const p = Math.min(1, this.hijackAnim.t / this.hijackAnim.duration);
+      const carPos = this.hijackAnim.targetEntry.car.group.position;
+      const carYaw = this.hijackAnim.targetEntry.car.group.rotation.y;
+      const seatTarget = new THREE.Vector3(-0.3, 0.3, 0)
+        .applyAxisAngle(THREE.Object3D.DEFAULT_UP, carYaw)
+        .add(carPos);
+
+      this.avatar.group.position.lerpVectors(this.hijackAnim.startPos, seatTarget, p);
+      this.avatar.group.position.y += Math.sin(p * Math.PI) * 0.65;
+      this.hijackAnim.targetEntry.car.setDoorOpen(Math.sin(p * Math.PI));
+      const dx = seatTarget.x - this.hijackAnim.startPos.x;
+      const dz = seatTarget.z - this.hijackAnim.startPos.z;
+      if (Math.hypot(dx, dz) > 0.05) {
+        this.avatar.group.rotation.y = Math.atan2(dx, dz);
+      }
+      this.avatar.update(delta, true, true, p > 0.2 && p < 0.85);
+
+      if (p >= 1) {
+        const entry = this.hijackAnim.targetEntry;
+        this.hijackAnim = null;
+        this.enterVehicle(entry);
+      }
+    } else if (this.isDriving) {
       this.updateDriving(delta);
     } else {
       this.updateWalking(delta);
@@ -1696,15 +2046,44 @@ export class LoungeWorld {
       this.trafficManager.update(delta, activePos, this.isDriving);
     }
 
+    if (Math.random() < 0.03) {
+      this.pruneAbandonedHijackedCars();
+    }
+
     this.checkProximity();
-    this.npcManager?.update(delta, activePos, this.camera.position);
+    this.npcManager?.update(delta, activePos, this.camera.position, this.isDriving);
+    this.rivalManager?.update(delta, activePos, this.camera.position, this.getAllRoadLanes());
+
+    // Multi-agent Spectator Camera override when watching an AI Rival
+    const spectateTarget = this.rivalManager?.getSpectatedCameraTarget();
+    if (spectateTarget) {
+      const dist = spectateTarget.isCar ? 9.5 : 5.2;
+      const h = spectateTarget.isCar ? 4.0 : 2.3;
+      const desiredPos = new THREE.Vector3(
+        spectateTarget.position.x - Math.sin(spectateTarget.yaw) * dist,
+        h,
+        spectateTarget.position.z - Math.cos(spectateTarget.yaw) * dist
+      );
+      this.camera.position.lerp(desiredPos, 1 - Math.exp(-8 * delta));
+      this._camTarget.lerp(
+        new THREE.Vector3(spectateTarget.position.x, spectateTarget.isCar ? 1.3 : 1.5, spectateTarget.position.z),
+        1 - Math.exp(-10 * delta)
+      );
+      this.camera.lookAt(this._camTarget);
+    }
 
     if (this.carProximityRing) {
-      // The ring only appears under the car you could actually get into
-      this.carProximityRing.visible = !this.isDriving && this.isNearCar;
+      // Highlight either the nearest road traffic car or parked car
+      this.carProximityRing.visible = !this.isDriving && !this.hijackAnim && this.isNearCar;
       if (this.carProximityRing.visible) {
-        this.carProximityRing.position.set(this.playerCar.group.position.x, 0.04, this.playerCar.group.position.z);
-        this.carProximityRing.rotation.z = this.playerCar.group.rotation.y;
+        const targetGroup = this.nearTrafficCar
+          ? this.nearTrafficCar.group
+          : this.playerCar.group;
+        this.carProximityRing.position.set(targetGroup.position.x, 0.04, targetGroup.position.z);
+        this.carProximityRing.rotation.z = targetGroup.rotation.y;
+        (this.carProximityRing.material as THREE.MeshBasicMaterial).color.set(
+          this.nearTrafficCar ? 0xf59e0b : 0x10b981
+        );
         const scale = 1.0 + Math.sin(Date.now() * 0.005) * 0.1;
         this.carProximityRing.scale.set(scale, scale, 1);
       }
@@ -1717,6 +2096,7 @@ export class LoungeWorld {
 
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
+      mcpBridge.onAfterRender(this.renderer.domElement);
     }
   };
 
@@ -1751,6 +2131,8 @@ export class LoungeWorld {
         steer = manualSteer;
         // Clear cached lane so autodrive re-acquires the new road/direction after manual turn
         this.activeAutodriveLane = null;
+        this.autodriveTarget = null;
+        this.autodriveTargetLabel = null;
       } else {
         steer = auto.steer;
       }
@@ -1817,13 +2199,16 @@ export class LoungeWorld {
     const speedRatioCam = Math.min(1.0, Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
     const camLerpRate = 9.0 + speedRatioCam * 4.0;
     const camAlpha = 1.0 - Math.exp(-camLerpRate * delta);
-    this.camera.position.lerp(targetCamPos, camAlpha);
-    this._camTarget.lerp(carPos.clone().add(new THREE.Vector3(0, 1.3, 0)), camAlpha);
-    this.camera.lookAt(this._camTarget);
+    if (!this.rivalManager?.getSpectatedCameraTarget()) {
+      this.camera.position.lerp(targetCamPos, camAlpha);
+      this._camTarget.lerp(carPos.clone().add(new THREE.Vector3(0, 1.3, 0)), camAlpha);
+      this.camera.lookAt(this._camTarget);
+    }
   }
 
   private updateWalking(delta: number) {
-    const targetSpeed = (this.isSprinting ? this.speed * 1.6 : this.speed);
+    const isRunning = this.isSprinting || this.mobileSprinting;
+    const targetSpeed = isRunning ? this.speed * 1.85 : this.speed;
 
     this._forward.set(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
     this._right.set(1, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
@@ -1872,8 +2257,17 @@ export class LoungeWorld {
       this.avatar.group.rotation.y += angleDiff * Math.min(1.0, delta * 14);
     }
 
-    this.avatar.update(delta, isMoving, this.isSprinting, !isGrounded);
+    this.avatar.update(delta, isMoving, isRunning, !isGrounded);
     this.chunkManager.updatePlayerPosition(this.playerPosition.x, this.playerPosition.z, 0, 0);
+
+    // Subtle FOV boost while running on foot
+    const aspect = this.camera.aspect || 1;
+    const baseFov = aspect < 1.0 ? Math.min(84, Math.max(65, 65 / Math.max(0.65, aspect))) : 65;
+    const desiredFov = isRunning && isMoving ? baseFov + 5 : baseFov;
+    if (Math.abs(this.camera.fov - desiredFov) > 0.05) {
+      this.camera.fov = THREE.MathUtils.lerp(this.camera.fov, desiredFov, Math.min(1, delta * 8));
+      this.camera.updateProjectionMatrix();
+    }
 
     // Follow camera with smooth interpolation
     const camOffset = new THREE.Vector3(
@@ -1883,26 +2277,50 @@ export class LoungeWorld {
     );
 
     const targetWalkCam = this.playerPosition.clone().add(camOffset);
-    this.camera.position.lerp(targetWalkCam, Math.min(1.0, delta * 12.0));
-    this._camTarget.lerp(this.playerPosition.clone().add(new THREE.Vector3(0, 1.4, 0)), Math.min(1.0, delta * 14.0));
-    this.camera.lookAt(this._camTarget);
+    if (!this.rivalManager?.getSpectatedCameraTarget()) {
+      this.camera.position.lerp(targetWalkCam, Math.min(1.0, delta * 12.0));
+      this._camTarget.lerp(this.playerPosition.clone().add(new THREE.Vector3(0, 1.4, 0)), Math.min(1.0, delta * 14.0));
+      this.camera.lookAt(this._camTarget);
+    }
   }
 
   private checkProximity() {
     const checkPos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
 
-    if (!this.isDriving) {
-      const nearest = this.findNearestCar();
-      const nearCar = nearest !== null;
-      const name = nearest ? nearest.spec.name : '';
-      if (nearest) {
-        this.playerCar = nearest.car;
-        this.activeSpec = nearest.spec;
+    if (!this.isDriving && !this.hijackAnim) {
+      const nearestParked = this.findNearestCar();
+      const nearestTraffic = this.findNearestTrafficCar();
+      const parkedDist = nearestParked
+        ? this.playerPosition.distanceTo(nearestParked.car.group.position)
+        : Infinity;
+      const trafficDist = nearestTraffic
+        ? this.playerPosition.distanceTo(nearestTraffic.group.position)
+        : Infinity;
+
+      let nearCar = false;
+      let isTraffic = false;
+      let name = '';
+      if (nearestTraffic && trafficDist < parkedDist) {
+        nearCar = true;
+        isTraffic = true;
+        name = `${nearestTraffic.spec.name} (Road)`;
+        this.nearTrafficCar = nearestTraffic;
+      } else if (nearestParked) {
+        nearCar = true;
+        isTraffic = false;
+        name = nearestParked.spec.name;
+        this.nearTrafficCar = null;
+        this.playerCar = nearestParked.car;
+        this.activeSpec = nearestParked.spec;
+      } else {
+        this.nearTrafficCar = null;
       }
-      if (nearCar !== this.isNearCar || name !== this.nearCarName) {
+
+      if (nearCar !== this.isNearCar || name !== this.nearCarName || isTraffic !== this.isNearTrafficCar) {
         this.isNearCar = nearCar;
+        this.isNearTrafficCar = isTraffic;
         this.nearCarName = name;
-        if (this.onCarProximityChange) this.onCarProximityChange(nearCar, name);
+        if (this.onCarProximityChange) this.onCarProximityChange(nearCar, name, isTraffic);
       }
     }
 
@@ -1947,6 +2365,7 @@ export class LoungeWorld {
     }
 
     this.npcManager?.dispose();
+    this.rivalManager?.dispose();
     this.trafficManager?.dispose();
     this.vehiclePhysics?.destroy();
     this.playerPhysics?.destroy();

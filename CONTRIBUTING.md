@@ -1,6 +1,6 @@
-# Contributing to OmniPlay 3D
+# Contributing to IRAYA 3D
 
-Thank you for your interest in contributing to OmniPlay 3D!
+Thank you for your interest in contributing to IRAYA 3D!
 
 ## Development Setup
 

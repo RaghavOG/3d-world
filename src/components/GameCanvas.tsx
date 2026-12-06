@@ -5,6 +5,7 @@ import { TicTacToe3D, GameStatus } from '@/games/tictactoe3d/TicTacToe3D';
 import { GameMode, AIDifficulty } from '@/lib/types';
 import { Bot, Users, Sparkles, RefreshCw, Trophy, ShieldAlert } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
+import { mcpBridge } from '@/lib/mcpBridge';
 
 export const GameCanvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -35,8 +36,10 @@ export const GameCanvas: React.FC = () => {
 
     game.init(containerRef.current);
     gameRef.current = game;
+    mcpBridge.setTicTacToe(game);
 
     return () => {
+      mcpBridge.setTicTacToe(null);
       game.destroy();
       gameRef.current = null;
     };

@@ -16,11 +16,42 @@ export interface WorldNPC {
   group: THREE.Group;
 }
 
+export type CitizenRole =
+  | 'worker-sweeper'
+  | 'worker-delivery'
+  | 'worker-tech'
+  | 'citizen-stroller'
+  | 'citizen-jogger'
+  | 'ejected-driver';
+
+interface RoamingCitizen {
+  role: CitizenRole;
+  avatar: VoxelAvatar;
+  propGroup?: THREE.Group;
+  position: THREE.Vector3;
+  target: THREE.Vector3;
+  speed: number;
+  state: 'walking' | 'working' | 'ejected';
+  stateTimer: number;
+  ejectVel?: THREE.Vector3;
+  phaseOffset: number;
+}
+
+const CITIZEN_HOODIE_COLORS = [
+  0x38bdf8, 0xf43f5e, 0x10b981, 0xa855f7, 0xec4899, 0x6366f1, 0x14b8a6, 0x64748b,
+];
+const WORKER_VEST_COLORS = [0xf97316, 0xfacc15, 0x84cc16];
+const HAIR_COLORS = [0x18181b, 0x451a03, 0x713f12, 0x27272a, 0x92400e];
+
 export class NPCManager {
   private scene: THREE.Scene;
   public npcs: WorldNPC[] = [];
+  public citizens: RoamingCitizen[] = [];
+  public maxCitizens = 15; // Reduced to ~70% of 22 for cleaner streets & steadier FPS
   public currentNearbyNpc: WorldNPC | null = null;
   public onNpcProximityChange?: (npc: WorldNPC | null) => void;
+
+  private citizenSpawnTimer = 0;
 
   constructor(scene: THREE.Scene) {
     this.scene = scene;
@@ -52,9 +83,10 @@ export class NPCManager {
         district: 'Central Town Square',
         pos: new THREE.Vector3(12.0, 0, -4.0),
         rotY: -Math.PI / 3,
-        dialogue: 'Welcome to the city! Drive north to reach the Colosseum, or take the west avenue to explore the Financial District & Arcades.',
+        dialogue:
+          'Welcome to the city! Drive north to reach the Colosseum, or hijack any passing car on the road with [F]!',
         avatarConfig: {
-          hoodieColor: 0x06b6d4, // Cyan
+          hoodieColor: 0x06b6d4,
           pantsColor: 0x1e293b,
           hairColor: 0x451a03,
           headphoneColor: 0xf43f5e,
@@ -67,11 +99,12 @@ export class NPCManager {
         district: 'WrestleColosseum',
         pos: new THREE.Vector3(4.5, 0, -73.0),
         rotY: -Math.PI / 4,
-        dialogue: 'Step inside the WrestleColosseum! Heavy jabs, dropkicks, and finisher slams await you in the 3D ring.',
+        dialogue:
+          'Step inside the WrestleColosseum! Heavy jabs, dropkicks, and finisher slams await you in the 3D ring.',
         actionLabel: 'Enter WWE Colosseum',
         actionGameId: 'wwe-fighters',
         avatarConfig: {
-          hoodieColor: 0xef4444, // Crimson Red
+          hoodieColor: 0xef4444,
           pantsColor: 0x0f172a,
           hairColor: 0x18181b,
           headphoneColor: 0xf59e0b,
@@ -84,11 +117,12 @@ export class NPCManager {
         district: 'Cyber Arcade',
         pos: new THREE.Vector3(-63.0, 0, -35.0),
         rotY: Math.PI / 2,
-        dialogue: 'Think you can beat the tactical AI in 3D Tic-Tac-Toe? Step inside to put your skills to the test!',
+        dialogue:
+          'Think you can beat the tactical AI in 3D Tic-Tac-Toe? Step inside to put your skills to the test!',
         actionLabel: 'Enter Cyber Arcade',
         actionGameId: 'tictactoe-3d',
         avatarConfig: {
-          hoodieColor: 0x3b82f6, // Royal Blue
+          hoodieColor: 0x3b82f6,
           pantsColor: 0x0284c7,
           hairColor: 0x713f12,
           headphoneColor: 0x00f0ff,
@@ -101,11 +135,12 @@ export class NPCManager {
         district: 'Connect 4 Pavilion',
         pos: new THREE.Vector3(63.0, 0, -35.0),
         rotY: -Math.PI / 2,
-        dialogue: 'Connect 4 with full 3D gravity-dropping checkers! Block the AI before it forms a winning line.',
+        dialogue:
+          'Connect 4 with full 3D gravity-dropping checkers! Block the AI before it forms a winning line.',
         actionLabel: 'Enter Connect 4',
         actionGameId: 'connect4-3d',
         avatarConfig: {
-          hoodieColor: 0xec4899, // Vibrant Magenta
+          hoodieColor: 0xec4899,
           pantsColor: 0x1e1b4b,
           hairColor: 0x27272a,
           headphoneColor: 0xfacc15,
@@ -118,9 +153,10 @@ export class NPCManager {
         district: 'Grand Chess Pavilion',
         pos: new THREE.Vector3(-16.5, 0, 28.0),
         rotY: Math.PI / 2,
-        dialogue: 'Patience and foresight win matches. The Grand Chess Pavilion is preparing for upcoming championship play!',
+        dialogue:
+          'Patience and foresight win matches. The Grand Chess Pavilion is preparing for upcoming championship play!',
         avatarConfig: {
-          hoodieColor: 0xf59e0b, // Gold
+          hoodieColor: 0xf59e0b,
           pantsColor: 0x1e293b,
           hairColor: 0x09090b,
           headphoneColor: 0xa855f7,
@@ -133,9 +169,10 @@ export class NPCManager {
         district: 'Billiards & Bowling Club',
         pos: new THREE.Vector3(16.5, 0, 28.0),
         rotY: -Math.PI / 2,
-        dialogue: 'Welcome to the Billiards & Bowling lounge! Precision shots and trick bounces are being prepared for play.',
+        dialogue:
+          'Welcome to the Billiards & Bowling lounge! Precision shots and trick bounces are being prepared for play.',
         avatarConfig: {
-          hoodieColor: 0x8b5cf6, // Purple
+          hoodieColor: 0x8b5cf6,
           pantsColor: 0x0f172a,
           hairColor: 0x3f3f46,
           headphoneColor: 0x10b981,
@@ -151,12 +188,10 @@ export class NPCManager {
       const avatar = new VoxelAvatar(cfg.avatarConfig);
       group.add(avatar.group);
 
-      // Create floating 3D Nameplate Canvas Texture
       const nameplate = this.createNameplate(cfg.name, cfg.title);
       nameplate.position.set(0, 2.15, 0);
       group.add(nameplate);
 
-      // Subtle glowing standing circle on floor
       const ringGeo = new THREE.RingGeometry(0.5, 0.65, 24);
       const ringMat = new THREE.MeshBasicMaterial({
         color: cfg.avatarConfig.hoodieColor,
@@ -187,13 +222,288 @@ export class NPCManager {
     });
   }
 
+  /**
+   * Picks a random sidewalk / plaza waypoint near a given anchor position
+   */
+  private pickSidewalkPoint(near: THREE.Vector3, minDist = 14, maxDist = 72): THREE.Vector3 {
+    const sidewalkX = [-131.5, -108.5, -11.5, 11.5, 28.5, 51.5, 188.5, 211.5];
+    const sidewalkZ = [-131.5, -108.5, -10.5, 10.5, 28.5, 51.5, 188.5, 211.5];
+
+    for (let attempt = 0; attempt < 8; attempt++) {
+      const useNS = Math.random() < 0.55;
+      let x: number;
+      let z: number;
+      if (useNS) {
+        // Pick nearest N-S sidewalk lines to player
+        const candidatesX = sidewalkX.filter((sx) => Math.abs(sx - near.x) < maxDist);
+        x =
+          candidatesX.length > 0
+            ? candidatesX[Math.floor(Math.random() * candidatesX.length)]
+            : (Math.random() < 0.5 ? -11.5 : 11.5);
+        z = near.z + (Math.random() * 2 - 1) * maxDist;
+      } else {
+        const candidatesZ = sidewalkZ.filter((sz) => Math.abs(sz - near.z) < maxDist);
+        z =
+          candidatesZ.length > 0
+            ? candidatesZ[Math.floor(Math.random() * candidatesZ.length)]
+            : (Math.random() < 0.5 ? -10.5 : 10.5);
+        x = near.x + (Math.random() * 2 - 1) * maxDist;
+      }
+      const p = new THREE.Vector3(x, 0, z);
+      const d = p.distanceTo(near);
+      if (d >= minDist && d <= maxDist) return p;
+    }
+
+    const side = Math.random() < 0.5 ? -11.5 : 11.5;
+    return new THREE.Vector3(side, 0, near.z + (Math.random() * 2 - 1) * 45);
+  }
+
+  private spawnRandomCitizen(near: THREE.Vector3) {
+    const roles: CitizenRole[] = [
+      'worker-sweeper',
+      'worker-delivery',
+      'worker-tech',
+      'citizen-stroller',
+      'citizen-stroller',
+      'citizen-jogger',
+    ];
+    const role = roles[Math.floor(Math.random() * roles.length)];
+    const isWorker = role.startsWith('worker-');
+
+    const hoodieColor = isWorker
+      ? WORKER_VEST_COLORS[Math.floor(Math.random() * WORKER_VEST_COLORS.length)]
+      : CITIZEN_HOODIE_COLORS[Math.floor(Math.random() * CITIZEN_HOODIE_COLORS.length)];
+
+    const avatar = new VoxelAvatar({
+      hoodieColor,
+      pantsColor: isWorker ? 0x1e293b : 0x0f172a,
+      hairColor: HAIR_COLORS[Math.floor(Math.random() * HAIR_COLORS.length)],
+      headphoneColor: isWorker ? 0xfacc15 : 0x38bdf8,
+    });
+
+    // Attach role-specific work props
+    let propGroup: THREE.Group | undefined;
+    if (role === 'worker-sweeper') {
+      propGroup = new THREE.Group();
+      const pole = new THREE.Mesh(
+        new THREE.CylinderGeometry(0.03, 0.03, 1.3, 6),
+        new THREE.MeshStandardMaterial({ color: 0x92400e, roughness: 0.8 })
+      );
+      pole.position.set(0, -0.25, 0.25);
+      pole.rotation.x = 0.35;
+      const brush = new THREE.Mesh(
+        new THREE.BoxGeometry(0.32, 0.1, 0.14),
+        new THREE.MeshStandardMaterial({ color: 0xfacc15, roughness: 0.9 })
+      );
+      brush.position.set(0, -0.82, 0.45);
+      propGroup.add(pole, brush);
+      avatar.rightForearm.add(propGroup);
+    } else if (role === 'worker-delivery') {
+      propGroup = new THREE.Group();
+      const crate = new THREE.Mesh(
+        new THREE.BoxGeometry(0.42, 0.32, 0.36),
+        new THREE.MeshStandardMaterial({ color: 0xd97706, roughness: 0.6 })
+      );
+      crate.position.set(0, 0.95, 0.36);
+      const tape = new THREE.Mesh(
+        new THREE.BoxGeometry(0.43, 0.06, 0.37),
+        new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+      );
+      tape.position.copy(crate.position);
+      propGroup.add(crate, tape);
+      avatar.torsoGroup.add(propGroup);
+      // Wait: torsoGroup is at y=0.85, so local y=0.1 is chest height
+      crate.position.set(0, 0.05, 0.34);
+      tape.position.set(0, 0.05, 0.34);
+    } else if (role === 'worker-tech') {
+      propGroup = new THREE.Group();
+      const tablet = new THREE.Mesh(
+        new THREE.BoxGeometry(0.28, 0.03, 0.2),
+        new THREE.MeshBasicMaterial({ color: 0x00f0ff })
+      );
+      tablet.position.set(0, -0.32, 0.14);
+      propGroup.add(tablet);
+      avatar.leftForearm.add(propGroup);
+    }
+
+    const pos = this.pickSidewalkPoint(near, 16, 78);
+    const target = this.pickSidewalkPoint(pos, 10, 40);
+    avatar.group.position.copy(pos);
+    this.scene.add(avatar.group);
+
+    const speed =
+      role === 'citizen-jogger'
+        ? 4.6
+        : role === 'worker-delivery'
+        ? 2.8
+        : 1.7 + Math.random() * 0.7;
+
+    this.citizens.push({
+      role,
+      avatar,
+      propGroup,
+      position: pos,
+      target,
+      speed,
+      state: 'walking',
+      stateTimer: 4 + Math.random() * 6,
+      phaseOffset: Math.random() * 10,
+    });
+  }
+
+  /**
+   * Spawns an ejected traffic car driver onto the street with a stumble/flee animation
+   */
+  public spawnEjectedDriver(avatar: VoxelAvatar, worldPos: THREE.Vector3, carYaw: number) {
+    avatar.group.position.copy(worldPos);
+    avatar.group.rotation.set(0, carYaw - Math.PI / 2, 0);
+    this.scene.add(avatar.group);
+
+    // Eject sideways out of the driver's door (-local X) and then run away
+    const ejectDir = new THREE.Vector3(-1, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, carYaw);
+    const fleeTarget = worldPos.clone().addScaledVector(ejectDir, 18).add(new THREE.Vector3(0, 0, -14));
+
+    this.citizens.push({
+      role: 'ejected-driver',
+      avatar,
+      position: worldPos.clone(),
+      target: fleeTarget,
+      speed: 5.2,
+      state: 'ejected',
+      stateTimer: 0.65,
+      ejectVel: ejectDir.multiplyScalar(4.8),
+      phaseOffset: Math.random() * 10,
+    });
+  }
+
+  private updateCitizens(delta: number, playerPos: THREE.Vector3, isDriving: boolean) {
+    // 1. Recycle distant citizens (> 105m from player)
+    for (let i = this.citizens.length - 1; i >= 0; i--) {
+      const c = this.citizens[i];
+      if (c.position.distanceTo(playerPos) > 105) {
+        this.scene.remove(c.avatar.group);
+        this.citizens.splice(i, 1);
+      }
+    }
+
+    // 2. Keep city lively with roaming bots & workers
+    this.citizenSpawnTimer -= delta;
+    if (this.citizens.length < this.maxCitizens && this.citizenSpawnTimer <= 0) {
+      this.citizenSpawnTimer = 0.25;
+      this.spawnRandomCitizen(playerPos);
+    }
+
+    const now = Date.now() * 0.001;
+
+    // 3. Step each citizen
+    for (const c of this.citizens) {
+      if (c.state === 'ejected') {
+        c.stateTimer -= delta;
+        if (c.ejectVel) {
+          c.position.addScaledVector(c.ejectVel, delta);
+          c.ejectVel.multiplyScalar(Math.exp(-5.0 * delta));
+        }
+        // Stumble bounce arc while being pulled out of the car
+        const arc = Math.max(0, Math.sin((c.stateTimer / 0.65) * Math.PI)) * 0.45;
+        c.avatar.group.position.set(c.position.x, arc, c.position.z);
+        c.avatar.update(delta, true, true, arc > 0.12);
+        if (c.stateTimer <= 0) {
+          c.state = 'walking';
+          c.stateTimer = 8.0;
+          c.avatar.group.position.y = 0;
+        }
+        continue;
+      }
+
+      if (c.state === 'working') {
+        c.stateTimer -= delta;
+        c.avatar.update(delta, false, false, false);
+
+        // Custom work animation overlays
+        if (c.role === 'worker-sweeper') {
+          const sweep = Math.sin(now * 5.0 + c.phaseOffset) * 0.55;
+          c.avatar.rightArmGroup.rotation.x = -0.75 + sweep * 0.45;
+          c.avatar.rightArmGroup.rotation.z = -0.15 + sweep * 0.25;
+          c.avatar.leftArmGroup.rotation.x = -0.6;
+          c.avatar.torsoGroup.rotation.y = sweep * 0.22;
+        } else if (c.role === 'worker-tech') {
+          c.avatar.leftArmGroup.rotation.x = -0.95;
+          c.avatar.leftForearm.rotation.x = -0.65;
+          c.avatar.headGroup.rotation.x = 0.28 + Math.sin(now * 2.5 + c.phaseOffset) * 0.06;
+        }
+
+        if (c.stateTimer <= 0) {
+          c.avatar.torsoGroup.rotation.y = 0;
+          c.avatar.headGroup.rotation.x = 0;
+          c.avatar.rightArmGroup.rotation.z = 0;
+          c.state = 'walking';
+          c.target = this.pickSidewalkPoint(c.position, 10, 38);
+          c.stateTimer = 6 + Math.random() * 6;
+        }
+        continue;
+      }
+
+      // Walking / Jogging state
+      const dx = c.target.x - c.position.x;
+      const dz = c.target.z - c.position.z;
+      const dist = Math.hypot(dx, dz);
+
+      if (dist < 1.2) {
+        if (c.role === 'worker-sweeper' || c.role === 'worker-tech') {
+          c.state = 'working';
+          c.stateTimer = 4.5 + Math.random() * 4.5;
+          continue;
+        } else {
+          c.target = this.pickSidewalkPoint(playerPos, 12, 55);
+          if (c.role === 'ejected-driver') c.role = 'citizen-stroller';
+        }
+      }
+
+      // Dodge if player's moving car approaches closely
+      const moveX = dx / Math.max(0.01, dist);
+      const moveZ = dz / Math.max(0.01, dist);
+      let stepSpeed = c.speed;
+
+      if (isDriving) {
+        const toBotX = c.position.x - playerPos.x;
+        const toBotZ = c.position.z - playerPos.z;
+        const carDist = Math.hypot(toBotX, toBotZ);
+        if (carDist < 5.5 && carDist > 0.1) {
+          c.position.x += (toBotX / carDist) * delta * 4.5;
+          c.position.z += (toBotZ / carDist) * delta * 4.5;
+          stepSpeed = Math.max(stepSpeed, 4.2);
+        }
+      }
+
+      c.position.x += moveX * stepSpeed * delta;
+      c.position.z += moveZ * stepSpeed * delta;
+      c.avatar.group.position.set(c.position.x, 0, c.position.z);
+
+      const targetYaw = Math.atan2(moveX, moveZ);
+      let diff = targetYaw - c.avatar.group.rotation.y;
+      while (diff > Math.PI) diff -= Math.PI * 2;
+      while (diff < -Math.PI) diff += Math.PI * 2;
+      c.avatar.group.rotation.y += diff * Math.min(1, delta * 8);
+
+      const isSprinting = c.role === 'citizen-jogger' || c.role === 'ejected-driver' || stepSpeed > 3.8;
+      c.avatar.update(delta, true, isSprinting, false);
+
+      // Delivery worker holds arms up carrying crate
+      if (c.role === 'worker-delivery') {
+        c.avatar.leftArmGroup.rotation.x = -0.85;
+        c.avatar.rightArmGroup.rotation.x = -0.85;
+        c.avatar.leftForearm.rotation.x = -0.7;
+        c.avatar.rightForearm.rotation.x = -0.7;
+      }
+    }
+  }
+
   private createNameplate(name: string, title: string): THREE.Mesh {
     const canvas = document.createElement('canvas');
     canvas.width = 256;
     canvas.height = 96;
     const ctx = canvas.getContext('2d')!;
 
-    // Rounded background box
     ctx.fillStyle = 'rgba(15, 23, 42, 0.85)';
     ctx.strokeStyle = '#00f0ff';
     ctx.lineWidth = 3;
@@ -202,13 +512,11 @@ export class NPCManager {
     ctx.fill();
     ctx.stroke();
 
-    // Name text
     ctx.fillStyle = '#ffffff';
     ctx.font = 'bold 24px sans-serif';
     ctx.textAlign = 'center';
     ctx.fillText(name, 128, 42);
 
-    // Title text
     ctx.fillStyle = '#38bdf8';
     ctx.font = '600 16px sans-serif';
     ctx.fillText(title, 128, 70);
@@ -216,28 +524,26 @@ export class NPCManager {
     const texture = new THREE.CanvasTexture(canvas);
     const geo = new THREE.PlaneGeometry(1.6, 0.6);
     const mat = new THREE.MeshBasicMaterial({ map: texture, transparent: true, side: THREE.DoubleSide });
-    const mesh = new THREE.Mesh(geo, mat);
-    return mesh;
+    return new THREE.Mesh(geo, mat);
   }
 
-  public update(delta: number, playerPos: THREE.Vector3, cameraPos: THREE.Vector3) {
+  public update(delta: number, playerPos: THREE.Vector3, cameraPos: THREE.Vector3, isDriving: boolean = false) {
     let closestNpc: WorldNPC | null = null;
-    let minDistance = 5.5; // Interaction distance
+    let minDistance = 5.5;
 
     for (const npc of this.npcs) {
-      // Billboarding nameplate to face camera
-      const nameplate = npc.group.children.find((c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.PlaneGeometry);
+      const nameplate = npc.group.children.find(
+        (c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.PlaneGeometry
+      );
       if (nameplate) {
         nameplate.lookAt(cameraPos);
       }
 
-      // Check distance to player
       const dist = playerPos.distanceTo(npc.position);
       if (dist < minDistance) {
         minDistance = dist;
         closestNpc = npc;
 
-        // Subtly turn NPC head towards player
         const dx = playerPos.x - npc.position.x;
         const dz = playerPos.z - npc.position.z;
         const targetAngle = Math.atan2(dx, dz) - npc.rotationY;
@@ -246,7 +552,6 @@ export class NPCManager {
         npc.avatar.headGroup.rotation.y = THREE.MathUtils.lerp(npc.avatar.headGroup.rotation.y, 0, delta * 4);
       }
 
-      // Subtle idle breathing
       npc.avatar.torsoGroup.position.y = 0.85 + Math.sin(Date.now() * 0.003 + npc.position.x) * 0.015;
     }
 
@@ -256,6 +561,8 @@ export class NPCManager {
         this.onNpcProximityChange(closestNpc);
       }
     }
+
+    this.updateCitizens(delta, playerPos, isDriving);
   }
 
   public dispose() {
@@ -263,5 +570,9 @@ export class NPCManager {
       this.scene.remove(npc.group);
     });
     this.npcs = [];
+    this.citizens.forEach((c) => {
+      this.scene.remove(c.avatar.group);
+    });
+    this.citizens = [];
   }
 }

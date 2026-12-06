@@ -1,9 +1,10 @@
 /**
- * OmniPlay 3D - Car Specs, World Geometry & Minigame Logic Test Suite
+ * IRAYA 3D - Car Specs, World Geometry & Minigame Logic Test Suite
  */
 
 import { describe, it } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { CAR_SPECS } from '../src/games/world/physics/CarSpecs.ts';
 
 describe('CarSpecs Catalogue Invariants', () => {
@@ -86,5 +87,71 @@ describe('3D Tic-Tac-Toe (4x4x4) & Connect 4 (7x6) Win Logic', () => {
 
     const spaceDiagonal = [idx(0, 0, 0), idx(1, 1, 1), idx(2, 2, 2)];
     assert.ok(spaceDiagonal.every((i) => board[i] === 'X'));
+  });
+});
+
+import { readFileSync } from 'node:fs';
+
+describe('World Crowd Density', () => {
+  it('reduces roaming NPC crowd cap by 30% (22 -> 15)', () => {
+    const npcSource = readFileSync(new URL('../src/games/world/NPCManager.ts', import.meta.url), 'utf8');
+    const match = npcSource.match(/public\s+maxCitizens\s*=\s*(\d+)/);
+    assert.ok(match, 'maxCitizens must be declared in NPCManager');
+    assert.equal(Number(match[1]), 15);
+  });
+});
+
+describe('IRAYA MCP Server JSON-RPC Protocol', () => {
+  it('responds to initialize and tools/list with all 8 world, goal, and rival control tools', () => {
+    const input = [
+      JSON.stringify({ jsonrpc: '2.0', id: 1, method: 'initialize', params: {} }),
+      JSON.stringify({ jsonrpc: '2.0', id: 2, method: 'tools/list', params: {} }),
+    ].join('\n') + '\n';
+
+    const res = spawnSync(process.execPath, ['mcp/iraya-mcp.mjs'], {
+      input,
+      encoding: 'utf8',
+    });
+
+    assert.equal(res.status, 0, `MCP exited with ${res.status}: ${res.stderr}`);
+    const lines = res.stdout.trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(lines[0].result.serverInfo.name, 'iraya-3d-mcp');
+    const tools = lines[1].result.tools;
+    const toolNames = tools.map((t) => t.name);
+    assert.deepEqual(toolNames, [
+      'get_world_state',
+      'visualize_world',
+      'move_player',
+      'teleport',
+      'vehicle_action',
+      'play_minigame',
+      'agent_goal',
+      'rival_agent',
+    ]);
+
+    const goalTool = tools.find((t) => t.name === 'agent_goal');
+    assert.deepEqual(goalTool.inputSchema.properties.goal.enum, [
+      'drive_to_station',
+      'hijack_nearest_car',
+      'play_full_turn',
+      'combo_attack',
+      'stop_goal',
+    ]);
+
+    const rivalTool = tools.find((t) => t.name === 'rival_agent');
+    assert.deepEqual(rivalTool.inputSchema.properties.action.enum, [
+      'possess_rival',
+      'drive_rival',
+      'rival_action',
+      'start_race',
+      'spectate',
+      'release_rival',
+    ]);
+
+    const vehicleSource = readFileSync(new URL('../src/games/world/VoxelVehicle.ts', import.meta.url), 'utf8');
+    assert.ok(
+      vehicleSource.includes('enableSpotLights') && vehicleSource.includes('modelFitCache'),
+      'VoxelVehicle must gate SpotLights and cache GLB fit bounds to avoid hijack frame drops'
+    );
   });
 });

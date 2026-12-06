@@ -1,5 +1,5 @@
 {
-  "name": "omniplay-3d",
+  "name": "iraya-3d",
   "version": "1.0.0",
   "private": true,
   "description": "Ultra-smooth 3D Real-World Sports & Games Lounge PWA",
@@ -11,6 +11,7 @@
     "test": "node tests/vehicle-physics.test.mjs && node --test tests/autodrive-and-controls.test.mjs tests/specs-and-games.test.mjs",
     "test:e2e": "playwright test",
     "verify": "npm run build && npm test && npm run test:e2e",
+    "mcp": "node mcp/iraya-mcp.mjs",
     "db:push": "prisma db push",
     "db:generate": "prisma generate"
   },

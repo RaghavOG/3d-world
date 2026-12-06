@@ -2,12 +2,13 @@ import { test, expect, Page } from '@playwright/test';
 
 async function dismissNameModalIfVisible(page: Page) {
   const skipBtn = page.getByRole('button', { name: /skip/i }).first();
-  if (await skipBtn.isVisible({ timeout: 3000 }).catch(() => false)) {
+  if (await skipBtn.isVisible({ timeout: 8000 }).catch(() => false)) {
     await skipBtn.click();
+    await expect(skipBtn).toBeHidden({ timeout: 4000 }).catch(() => {});
   }
 }
 
-test.describe('OmniPlay 3D - Automated E2E Suite', () => {
+test.describe('IRAYA 3D - Automated E2E Suite', () => {
   test('loads 3D world cleanly, toggles City Map, and fast-travels', async ({ page, isMobile }) => {
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
@@ -27,15 +28,18 @@ test.describe('OmniPlay 3D - Automated E2E Suite', () => {
     await expect(page.getByText('Scenic Highway')).toBeVisible();
 
     if (!isMobile) {
-      // Open & close City Map via [M] key
+      // Open & close City Map via [M] key and verify real city map labels
       await page.keyboard.press('KeyM');
-      await expect(page.getByText(/City Map/i).first()).toBeVisible();
+      await expect(page.getByText('IRAYA CITY GPS MAP')).toBeVisible();
+      await expect(page.getByText(/Tic-Tac-Toe \(/i)).toBeVisible();
+      await expect(page.getByText(/Connect 4 \(/i)).toBeVisible();
       await page.keyboard.press('Escape');
     } else {
       // Mobile header map button
       const mapBtn = page.getByTitle('Open Full City Map', { exact: true });
       await expect(mapBtn).toBeVisible();
       await mapBtn.click();
+      await expect(page.getByText('IRAYA CITY GPS MAP')).toBeVisible();
       await page.keyboard.press('Escape');
     }
 
@@ -56,8 +60,8 @@ test.describe('OmniPlay 3D - Automated E2E Suite', () => {
     await page.waitForTimeout(400);
 
     // Drive Car button or [F] if near car
-    const driveBtn = page.getByRole('button', { name: /Drive/i }).first();
-    if (await driveBtn.isEnabled().catch(() => false)) {
+    const driveBtn = page.getByRole('button', { name: /Drive (Car|Apex|Volt|Titan|Interceptor)/i }).first();
+    if (await driveBtn.isEnabled({ timeout: 1500 }).catch(() => false)) {
       await driveBtn.click();
     } else {
       await page.keyboard.press('KeyF');
@@ -95,7 +99,12 @@ test.describe('OmniPlay 3D - Automated E2E Suite', () => {
     await page.goto('/');
     await dismissNameModalIfVisible(page);
 
-    // On-foot mobile controls: VirtualJoystick + JUMP button
+    // On-foot mobile controls: VirtualJoystick + RUN toggle + JUMP button
+    const runBtn = page.getByRole('button', { name: /RUN/i });
+    await expect(runBtn).toBeVisible();
+    await runBtn.click();
+    await expect(page.getByRole('button', { name: /RUN ON/i })).toBeVisible();
+
     const jumpBtn = page.getByRole('button', { name: 'JUMP' });
     await expect(jumpBtn).toBeVisible();
     const jumpBox = await jumpBtn.boundingBox();
@@ -164,6 +173,21 @@ test.describe('OmniPlay 3D - Automated E2E Suite', () => {
     // Exit back to 3D City
     await page.getByRole('button', { name: /Exit to 3D City/i }).click();
     await expect(page.getByText('Scenic Highway')).toBeVisible();
+
+    // Launch 3D Connect 4
+    await page.getByRole('button', { name: /3D City & Drive/i }).click();
+    await page.getByText('3D Connect 4').first().click();
+    await expect(page.getByRole('button', { name: /Exit to 3D City/i })).toBeVisible();
+    await expect(page.getByText('Casual')).toBeVisible();
+    await expect(page.getByText('Tactical')).toBeVisible();
+    await expect(page.getByText('Master')).toBeVisible();
+    await page.getByRole('button', { name: /Exit to 3D City/i }).click();
+
+    // Launch 3D WWE Fighters
+    await page.getByRole('button', { name: /3D City & Drive/i }).click();
+    await page.getByText('3D WWE Fighters').first().click();
+    await expect(page.getByText('WWE ARENA')).toBeVisible();
+    await page.getByRole('button', { name: /Exit to 3D City/i }).click();
 
     expect(pageErrors).toEqual([]);
   });

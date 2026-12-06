@@ -17,15 +17,23 @@ class SoundEngine {
   // Decoded Audio Buffers & Looping Nodes
   private accelAudioBuffer: AudioBuffer | null = null;
   private brakeAudioBuffer: AudioBuffer | null = null;
+  private tehelkaKickBuffer: AudioBuffer | null = null;
   private isLoadingAudio: boolean = false;
   private audioBuffersLoaded: boolean = false;
   private audioLoadAttempted: boolean = false;
   private engineSourceNode: AudioBufferSourceNode | null = null;
   private engineBufferGain: GainNode | null = null;
   private lastBrakePlayTime: number = 0;
+  public recentSfx: string[] = [];
+
+  private recordSfx(name: string) {
+    this.recentSfx.push(name);
+    if (this.recentSfx.length > 30) this.recentSfx.shift();
+  }
 
   constructor() {
     if (typeof window !== 'undefined') {
+      (window as unknown as { __irayaSoundEngine?: SoundEngine }).__irayaSoundEngine = this;
       const unlockAudio = () => {
         if (this.ctx && this.ctx.state === 'suspended') {
           this.ctx.resume().catch(() => {});
@@ -73,13 +81,15 @@ class SoundEngine {
     };
 
     try {
-      const [accelBuf, brakeBuf] = await Promise.all([
+      const [accelBuf, brakeBuf, tehelkaBuf] = await Promise.all([
         loadBuffer('/assets/audio/veh_accel.mp3'),
         loadBuffer('/assets/audio/veh_brake.mp3'),
+        loadBuffer('/assets/audio/tehelka-omlette.mp3'),
       ]);
 
       this.accelAudioBuffer = accelBuf;
       this.brakeAudioBuffer = brakeBuf;
+      this.tehelkaKickBuffer = tehelkaBuf;
       this.audioBuffersLoaded = true;
 
       // If car engine was already started before audio assets finished decoding, spin up audio buffer source
@@ -324,7 +334,42 @@ class SoundEngine {
     osc.stop(now + 0.13);
   }
 
+  public playTehelkaKick() {
+    this.recordSfx('tehelka-kick');
+    if (!this.enabled) return;
+    this.initContext();
+    if (!this.ctx) return;
+
+    if (this.tehelkaKickBuffer) {
+      try {
+        const now = this.ctx.currentTime;
+        // Play only the opening "Yeh le!" phrase (0.00s -> 0.72s) of tehelka-omlette.mp3
+        const clipDuration = Math.min(0.72, this.tehelkaKickBuffer.duration);
+        const source = this.ctx.createBufferSource();
+        source.buffer = this.tehelkaKickBuffer;
+
+        const gain = this.ctx.createGain();
+        gain.gain.setValueAtTime(0.85, now);
+        if (clipDuration > 0.1) {
+          gain.gain.setValueAtTime(0.85, now + clipDuration - 0.08);
+          gain.gain.exponentialRampToValueAtTime(0.001, now + clipDuration);
+        }
+
+        source.connect(gain);
+        gain.connect(this.ctx.destination);
+        source.start(now, 0, clipDuration);
+        return;
+      } catch (err) {
+        console.warn('[SoundEngine] playTehelkaKick error:', err);
+      }
+    }
+
+    // Fallback kick whoosh if buffer is still decoding
+    this.playPunchWhoosh();
+  }
+
   public playKickHit() {
+    this.recordSfx('kick-hit');
     if (!this.enabled) return;
     this.initContext();
     if (!this.ctx) return;

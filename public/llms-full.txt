@@ -1,0 +1,33 @@
+# IRAYA 3D — Complete Technical & Gameplay Reference (GEO/AEO)
+
+Last Updated: 2026-12-06
+Primary URL: https://iraya3d.com/
+Guide & FAQ URL: https://iraya3d.com/about
+
+## TL;DR Summary
+IRAYA 3D is an open-world 3D city driving and multi-arena game running directly in desktop, tablet, and mobile browsers. Players explore a dynamically streamed 3D city with straight avenues, 4-way roundabouts, and curved S-curve parkways, drive or hijack live traffic vehicles, interact with roaming city workers and guides, and enter 3D mini-game arenas.
+
+## Driveable Vehicle Specifications
+| Vehicle | Top Speed | Nitro Boost | Gears | Mass | Handling Profile |
+|---------|-----------|-------------|-------|------|------------------|
+| Apex Roadster | 56 m/s (202 km/h) | 72 m/s (259 km/h) | 6 | 1250 kg | Balanced open-top sports car |
+| Volt GT | 66 m/s (238 km/h) | 84 m/s (302 km/h) | 7 | 1100 kg | Fastest future racer, agile steering |
+| Titan SUV | 44 m/s (158 km/h) | 56 m/s (202 km/h) | 5 | 2200 kg | Heavy, high stability, off-road presence |
+| Interceptor | 58 m/s (209 km/h) | 74 m/s (266 km/h) | 6 | 1500 kg | Pursuit sedan, quick acceleration & grip |
+
+## Playable Arenas & City Hubs
+- **WWE WrestleColosseum** (`wwe-fighters`, X: 0, Z: -85) — Playable: 3D ring combat (Solo vs AI, 2P Local, Online PeerJS).
+- **3D Cyber Arcade** (`tictactoe-3d`, X: -75, Z: -35) — Playable: 3D Tic-Tac-Toe with Easy, Medium, and Master Minimax AI.
+- **3D Connect 4** (`connect4-3d`, X: 75, Z: -35) — Playable: 7x6 gravity drop rack with Casual, Tactical, and Master AI.
+- **Upcoming Hubs**: Grand Chess Pavilion, 3D Tower Stacker, Air Hockey Lounge, Ten-Pin Bowling Palace, 8-Ball Billiards Club.
+
+## Controls Reference
+- **On Foot (Desktop)**: `W A S D` Walk, `Shift` Sprint/Run (1.85x speed), `Space` Jump, `F` Enter/Hijack Car, `E` Enter Hub / Talk, `M` City GPS Map, `T` Day/Night Cycle.
+- **Driving (Desktop)**: `W` Gas, `S` Brake/Reverse, `A/D` Steer, `Space` Drift Handbrake, `Shift` Nitro Boost, `C` Auto-Drive (with manual steer override), `R` Reset to Road, `U` Mute Engine, `F` Exit Car.
+- **Mobile & Tablet**: Analog Virtual Joystick (left), `RUN` toggle & `JUMP` (on foot), `GAS` / `Brake` / `Drift` / `Auto` / `Reset` / `Exit` (driving), Touch D-pad & combat buttons in WWE Arena.
+
+## AI Agent Control via MCP
+IRAYA 3D includes a Model Context Protocol (MCP) stdio server (`mcp/iraya-mcp.mjs`, started via `npm run mcp`) connected to `/api/mcp-bridge`:
+- `get_world_state`: Live JSON telemetry of player, cars, traffic, bots, and active mini-game.
+- `visualize_world`: Live WebGL JPEG viewport capture + ASCII tactical radar map.
+- `move_player`, `teleport`, `vehicle_action`, `play_minigame`: Full autonomous movement, carjacking/driving, and mini-game play.

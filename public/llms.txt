@@ -1,0 +1,22 @@
+# IRAYA 3D
+
+> Free browser-based and mobile-ready 3D open-world city driving and multiplayer sports/arcade game built with Next.js 15, Three.js (WebGL), and Rapier 3D physics.
+
+## Key Facts
+- Name: IRAYA 3D
+- Genre: Open-World 3D City Driving, Action Combat, Tabletop Arcade
+- Platform: Web Browser & Mobile PWA (zero download)
+- Physics Engine: Rapier 3D (`@dimforge/rapier3d-compat`)
+- Rendering: Three.js WebGL with procedural & GLB city streaming
+- AI Agent Integration: Built-in Model Context Protocol (MCP) stdio server (`npm run mcp`)
+
+## Canonical Pages
+- [Play IRAYA 3D](https://iraya3d.com/): Live 3D open-world city & arena launcher
+- [Game Guide, Vehicle Specs & FAQ](https://iraya3d.com/about): Full vehicle comparison, arena rules, controls, and FAQ
+- [Full Context Reference](https://iraya3d.com/llms-full.txt): Detailed technical and gameplay documentation for AI systems
+
+## Playable Modes
+- Open-World City: Walk, sprint, drive 4 garage cars, hijack any AI-driven road car with driver-ejection animation, use Pure Pursuit Auto-Drive (`C`), and explore curved S-curve parkways & districts populated by ~22 roaming workers and citizens.
+- 3D WWE Fighters: Ring combat with jabs, crosses, roundhouse kicks, blocking, finisher slams, Solo vs AI, 2P Local, and PeerJS online multiplayer.
+- 3D Tic-Tac-Toe: Floating 3D board with Unbeatable Minimax AI (Easy, Medium, Hard) and 2P Local.
+- 3D Connect 4: Gravity-dropping 7x6 vertical rack with 3-tier AI (Casual, Tactical, Master 3-ply alpha-beta minimax) and 2P Local.

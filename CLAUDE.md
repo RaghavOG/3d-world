@@ -1,12 +1,12 @@
-# CLAUDE.md — OmniPlay 3D / Agentic Open World
+# CLAUDE.md — IRAYA 3D / Agentic Open World
 
-Welcome to **OmniPlay 3D**, an immersive 3D open-world city driving and multi-game arcade platform built with **Next.js 15 (App Router)**, **Three.js**, **Rapier 3D Physics**, and **Tailwind CSS**.
+Welcome to **IRAYA 3D**, an immersive 3D open-world city driving and multi-game arcade platform built with **Next.js 15 (App Router)**, **Three.js**, **Rapier 3D Physics**, and **Tailwind CSS**.
 
 ---
 
 ## 🎯 Project Overview & Philosophy
 
-OmniPlay 3D fuses open-world city exploration with interactive gaming districts inspired by curated open-world RPG universes:
+IRAYA 3D fuses open-world city exploration with interactive gaming districts inspired by curated open-world RPG universes:
 - **Curated Thematic Districts:** Central Plaza, Colosseum Combat Zone, Cyber Gaming Arcade, Tabletop Pavilions, and Financial/Commercial District.
 - **Physics-Driven Vehicles & Avatars:** High-performance Rapier 3D rigid bodies, suspension/drift vehicle physics, capsule player controllers.
 - **Autonomous Road & Traffic Simulation:** Kinematic AI vehicles navigating multi-lane road graphs with traffic light signal towers.

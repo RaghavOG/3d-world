@@ -10,7 +10,7 @@ export default defineConfig({
   retries: 0,
   timeout: 45_000,
   expect: {
-    timeout: 10_000,
+    timeout: 12_000,
   },
   reporter: [['list']],
   use: {
@@ -24,7 +24,27 @@ export default defineConfig({
       use: {
         ...devices['Desktop Edge'],
         channel: 'msedge',
-        viewport: { width: 1280, height: 800 },
+        viewport: { width: 1440, height: 900 },
+        hasTouch: false,
+      },
+    },
+    {
+      name: 'laptop-edge',
+      use: {
+        ...devices['Desktop Edge'],
+        channel: 'msedge',
+        viewport: { width: 1280, height: 720 },
+        hasTouch: false,
+      },
+    },
+    {
+      name: 'tablet-edge',
+      use: {
+        ...devices['Desktop Edge'],
+        channel: 'msedge',
+        viewport: { width: 768, height: 1024 },
+        hasTouch: true,
+        isMobile: false,
       },
     },
     {

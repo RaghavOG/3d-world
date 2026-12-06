@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { GameId } from '@/lib/types';
 import { StationData } from '@/games/world/LoungeWorld';
 import {
@@ -12,11 +12,18 @@ import {
   Car,
   Footprints,
   Clock,
-  Layers,
-  Sparkles,
-  Zap,
+  ZoomIn,
+  ZoomOut,
+  LocateFixed,
 } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
+
+export interface MapMarkerPoint {
+  x: number;
+  z: number;
+  yaw?: number;
+  label?: string;
+}
 
 interface WorldMapModalProps {
   isOpen: boolean;
@@ -26,9 +33,23 @@ interface WorldMapModalProps {
   playerYaw: number;
   isDriving: boolean;
   timeOfDay: number;
+  trafficPositions?: MapMarkerPoint[];
+  parkedCarPositions?: MapMarkerPoint[];
   onFastTravel: (stationId: GameId) => void;
+  onTeleportCoords?: (x: number, z: number) => void;
   onLaunchGame: (stationId: GameId) => void;
 }
+
+const SHORT_LABELS: Record<string, string> = {
+  'wwe-fighters': 'WWE Arena',
+  'tictactoe-3d': 'Tic-Tac-Toe',
+  'connect4-3d': 'Connect 4',
+  'chess-3d': 'Chess',
+  'tower-stacker': 'Stacker',
+  'air-hockey': 'Air Hockey',
+  bowling: 'Bowling',
+  'pool-8ball': '8-Ball Pool',
+};
 
 export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   isOpen,
@@ -38,16 +59,28 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   playerYaw,
   isDriving,
   timeOfDay,
+  trafficPositions = [],
+  parkedCarPositions = [],
   onFastTravel,
+  onTeleportCoords,
   onLaunchGame,
 }) => {
   const [selectedStation, setSelectedStation] = useState<StationData | null>(
     stations[0] || null
   );
   const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [zoom, setZoom] = useState<number>(1);
+  const [followPlayer, setFollowPlayer] = useState<boolean>(false);
+
+  // Ensure a station is selected when stations load
+  useEffect(() => {
+    if (isOpen && stations.length > 0 && !selectedStation) {
+      setSelectedStation(stations[0]);
+    }
+  }, [isOpen, stations, selectedStation]);
 
   // Close map modal on Escape or KeyM
-  React.useEffect(() => {
+  useEffect(() => {
     if (!isOpen) return;
 
     const handleKeyDown = (e: KeyboardEvent) => {
@@ -71,27 +104,28 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   const displayHour = hourInt % 12 === 0 ? 12 : hourInt % 12;
   const timeString = `${displayHour}:${minutes < 10 ? '0' : ''}${minutes} ${period} IST`;
 
-  // Categories
-  const categories = ['All', 'Combat Arena', 'Tabletop Arcade', 'Tabletop', 'Sports'];
+  const categories = ['All', 'Combat Arena', 'Tabletop', 'Arcade', 'Sports'];
 
   const filteredStations = stations.filter((st) => {
     if (activeCategory === 'All') return true;
     return st.category.toLowerCase().includes(activeCategory.toLowerCase());
   });
 
-  // Map Coordinate Normalization (World space -140m to +140m mapped cleanly to 0% to 100%)
-  const worldRange = 280; // 280 meters across for distributed city districts
-  const toMapPercentX = (worldX: number) => {
-    const raw = ((worldX + worldRange / 2) / worldRange) * 100;
-    return Math.max(6, Math.min(94, raw));
-  };
-  const toMapPercentZ = (worldZ: number) => {
-    const raw = ((worldZ + worldRange / 2) / worldRange) * 100;
-    return Math.max(6, Math.min(94, raw));
-  };
+  // Real city coordinate space: covers -180..+180 X, -170..+210 Z (380m x 380m) centered around (0, 20)
+  // When followPlayer or zoom > 1 is active, centers around playerPos (clamped smoothly)
+  const baseSpan = 380 / zoom;
+  const centerX = followPlayer || zoom > 1 ? playerPos.x : 0;
+  const centerZ = followPlayer || zoom > 1 ? playerPos.z : 15;
 
-  const playerMapX = toMapPercentX(playerPos.x);
-  const playerMapY = toMapPercentZ(playerPos.z);
+  const toMapPercentX = (worldX: number) =>
+    ((worldX - (centerX - baseSpan / 2)) / baseSpan) * 100;
+  const toMapPercentZ = (worldZ: number) =>
+    ((worldZ - (centerZ - baseSpan / 2)) / baseSpan) * 100;
+
+  const clampPct = (v: number) => Math.max(4, Math.min(96, v));
+
+  const playerMapX = clampPct(toMapPercentX(playerPos.x));
+  const playerMapY = clampPct(toMapPercentZ(playerPos.z));
 
   const handleSelect = (st: StationData) => {
     setSelectedStation(st);
@@ -112,42 +146,71 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     }
   };
 
+  const handleMapBackgroundClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (!onTeleportCoords) return;
+    const rect = e.currentTarget.getBoundingClientRect();
+    const pctX = (e.clientX - rect.left) / rect.width;
+    const pctZ = (e.clientY - rect.top) / rect.height;
+    const targetX = centerX - baseSpan / 2 + pctX * baseSpan;
+    const targetZ = centerZ - baseSpan / 2 + pctZ * baseSpan;
+    soundEngine.playPlace('O');
+    onTeleportCoords(targetX, targetZ);
+    onClose();
+  };
+
+  // City blocks & parks in world coordinates (aligned with ChunkManager/RoadGenerator roads at X/Z = 0, -120, +40, +200)
+  const cityBlocks = [
+    { x: -115, z: -115, w: 72, h: 72, kind: 'district', label: 'NW TECH PARK' },
+    { x: -75, z: -72, w: 62, h: 58, kind: 'park', label: 'Cyber Greens' },
+    { x: 42, z: -115, w: 68, h: 68, kind: 'district', label: 'NE ARENA PLAZA' },
+    { x: 80, z: -70, w: 58, h: 58, kind: 'park', label: 'Victory Park' },
+    { x: -115, z: 45, w: 68, h: 64, kind: 'district', label: 'WEST QUARTER' },
+    { x: 48, z: 45, w: 68, h: 64, kind: 'district', label: 'BOARDWALK EAST' },
+    { x: -115, z: 120, w: 70, h: 65, kind: 'park', label: 'South Gardens' },
+    { x: 48, z: 120, w: 70, h: 65, kind: 'park', label: 'Harbor Greens' },
+    { x: -32, z: 132, w: 64, h: 68, kind: 'highway', label: 'SCENIC OVERLOOK' },
+  ];
+
+  // Actual road coordinates in the 3D world: permanent axes (0, 0) + chunk roads (-120, +40, +200)
+  const verticalRoads = [-120, 0, 40, 200];
+  const horizontalRoads = [-120, 0, 40, 200];
+
   return (
     <div
       onClick={onClose}
-      className="fixed inset-0 z-50 flex items-center justify-center p-3 sm:p-6 bg-black/80 backdrop-blur-xl animate-in fade-in duration-200 select-none cursor-pointer"
+      className="fixed inset-0 z-50 flex items-center justify-center p-2 sm:p-5 bg-black/80 backdrop-blur-xl animate-in fade-in duration-200 select-none cursor-pointer"
     >
       <div
         onClick={(e) => e.stopPropagation()}
         className="relative w-full max-w-6xl h-[92vh] max-h-[820px] rounded-3xl bg-lounge-900/95 border border-white/15 shadow-2xl flex flex-col overflow-hidden text-slate-100 cursor-default"
       >
         {/* Top Header Bar */}
-        <div className="flex items-center justify-between px-6 py-4 border-b border-white/10 bg-lounge-800/80">
+        <div className="flex items-center justify-between px-4 sm:px-6 py-3 sm:py-4 border-b border-white/10 bg-lounge-800/80 shrink-0">
           <div className="flex items-center gap-3">
-            <div className="p-2.5 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-blue-500/20 border border-cyan-500/30 text-cyan-400">
+            <div className="p-2 sm:p-2.5 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-blue-500/20 border border-cyan-500/30 text-cyan-400">
               <Compass className="w-5 h-5 animate-pulse" />
             </div>
             <div>
               <div className="flex items-center gap-2">
-                <h2 className="text-lg font-black tracking-wide text-white">CITY NAVIGATION & GAMING HUBS</h2>
-                <span className="px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 text-[10px] font-black uppercase tracking-wider border border-cyan-500/30">
-                  Live Hologram
+                <h2 className="text-sm sm:text-lg font-black tracking-wide text-white">
+                  IRAYA CITY GPS MAP
+                </h2>
+                <span className="hidden sm:inline-block px-2 py-0.5 rounded-full bg-cyan-500/20 text-cyan-400 text-[10px] font-black uppercase tracking-wider border border-cyan-500/30">
+                  Live Satellite
                 </span>
               </div>
-              <p className="text-xs text-slate-400">
-                Explore open-world arenas, entertainment venues, and instant fast-travel points.
+              <p className="text-[11px] sm:text-xs text-slate-400">
+                Click any Gaming Hub to inspect, or click anywhere on a street to fast travel there.
               </p>
             </div>
           </div>
 
-          <div className="flex items-center gap-3">
-            {/* Live IST Clock */}
+          <div className="flex items-center gap-2 sm:gap-3">
             <div className="hidden sm:flex items-center gap-2 px-3 py-1.5 rounded-xl bg-white/5 border border-white/10 text-xs font-mono font-bold text-amber-400">
               <Clock className="w-3.5 h-3.5" />
               <span>{timeString}</span>
             </div>
 
-            {/* Close Button */}
             <button
               onClick={onClose}
               className="p-2 rounded-2xl bg-white/5 hover:bg-white/15 active:scale-95 text-slate-400 hover:text-white transition-all border border-white/10"
@@ -158,61 +221,252 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
           </div>
         </div>
 
-        {/* Category Filter Tabs */}
-        <div className="flex items-center gap-2 px-6 py-2.5 border-b border-white/5 bg-black/30 overflow-x-auto scrollbar-none">
-          {categories.map((cat) => (
+        {/* Category Filter Tabs + Map Controls */}
+        <div className="flex items-center justify-between gap-2 px-4 sm:px-6 py-2 border-b border-white/5 bg-black/30 overflow-x-auto scrollbar-none shrink-0">
+          <div className="flex items-center gap-1.5 sm:gap-2">
+            {categories.map((cat) => (
+              <button
+                key={cat}
+                onClick={() => setActiveCategory(cat)}
+                className={`px-3 py-1 rounded-xl text-xs font-bold transition-all whitespace-nowrap active:scale-95 ${
+                  activeCategory === cat
+                    ? 'bg-cyan-500 text-black shadow-lg shadow-cyan-500/30'
+                    : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10'
+                }`}
+              >
+                {cat}
+              </button>
+            ))}
+          </div>
+
+          <div className="flex items-center gap-1.5 shrink-0">
             <button
-              key={cat}
-              onClick={() => setActiveCategory(cat)}
-              className={`px-3.5 py-1.5 rounded-xl text-xs font-bold transition-all whitespace-nowrap active:scale-95 ${
-                activeCategory === cat
-                  ? 'bg-cyan-500 text-black shadow-lg shadow-cyan-500/30'
-                  : 'bg-white/5 text-slate-400 hover:text-white hover:bg-white/10'
+              onClick={() => setFollowPlayer((v) => !v)}
+              className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all ${
+                followPlayer
+                  ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50'
+                  : 'bg-white/5 text-slate-400 border-white/10 hover:text-white'
               }`}
+              title="Center map on player"
             >
-              {cat}
+              <LocateFixed className="w-3.5 h-3.5" />
+              <span className="hidden sm:inline">Center</span>
             </button>
-          ))}
+            <button
+              onClick={() => setZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))}
+              className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10"
+              title="Zoom Out"
+            >
+              <ZoomOut className="w-3.5 h-3.5" />
+            </button>
+            <button
+              onClick={() => setZoom((z) => Math.min(2.25, +(z + 0.25).toFixed(2)))}
+              className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10"
+              title="Zoom In"
+            >
+              <ZoomIn className="w-3.5 h-3.5" />
+            </button>
+          </div>
         </div>
 
-        {/* Main Split Content: Map Viewport (Left 65%) + Hub Inspector (Right 35%) */}
-        <div className="flex-1 flex flex-col lg:flex-row overflow-hidden">
-          {/* Holographic 2D City Map */}
-          <div className="relative flex-1 h-full bg-slate-950 p-4 sm:p-6 overflow-hidden flex items-center justify-center">
-            {/* High-tech City Map Grid Container */}
-            <div className="relative w-full max-w-[560px] aspect-square rounded-3xl bg-lounge-950/80 border-2 border-cyan-500/20 shadow-inner overflow-hidden">
-              {/* Radar Grid Lines */}
+        {/* Main Split Content */}
+        <div className="flex-1 min-h-0 flex flex-col lg:flex-row overflow-hidden">
+          {/* Interactive City Map Viewport */}
+          <div className="relative flex-1 min-h-0 bg-slate-950 p-3 sm:p-5 overflow-hidden flex items-center justify-center">
+            <div
+              onClick={handleMapBackgroundClick}
+              title="Click anywhere on map to fast travel"
+              className="relative h-full max-h-full max-w-full aspect-square rounded-3xl bg-[#07111e] border-2 border-cyan-500/25 shadow-2xl overflow-hidden cursor-crosshair"
+            >
+              {/* Subtle Satellite Grid */}
               <div
-                className="absolute inset-0 opacity-20"
+                className="absolute inset-0 opacity-15 pointer-events-none"
                 style={{
                   backgroundImage:
-                    'linear-gradient(to right, #00f0ff 1px, transparent 1px), linear-gradient(to bottom, #00f0ff 1px, transparent 1px)',
-                  backgroundSize: '36px 36px',
+                    'linear-gradient(to right, #38bdf8 1px, transparent 1px), linear-gradient(to bottom, #38bdf8 1px, transparent 1px)',
+                  backgroundSize: '10% 10%',
                 }}
               />
 
-              {/* Central Highway Lines */}
-              {/* North-South Avenue */}
-              <div className="absolute left-[46%] right-[46%] top-0 bottom-0 bg-slate-800/80 border-x border-cyan-500/30">
-                <div className="h-full w-[2px] mx-auto bg-amber-400/50" />
-              </div>
-              {/* East-West Crossways */}
-              <div className="absolute top-[46%] bottom-[46%] left-0 right-0 bg-slate-800/80 border-y border-cyan-500/30">
-                <div className="w-full h-[2px] my-auto bg-amber-400/50" />
-              </div>
+              {/* City Blocks, Green Parks & Waterfront */}
+              {cityBlocks.map((b, i) => {
+                const left = toMapPercentX(b.x);
+                const top = toMapPercentZ(b.z);
+                const wPct = (b.w / baseSpan) * 100;
+                const hPct = (b.h / baseSpan) * 100;
+                const bg =
+                  b.kind === 'park'
+                    ? 'bg-emerald-950/55 border-emerald-500/25 text-emerald-400/70'
+                    : b.kind === 'highway'
+                    ? 'bg-amber-950/35 border-amber-500/25 text-amber-300/75'
+                    : 'bg-slate-800/45 border-slate-600/30 text-slate-400/70';
+
+                return (
+                  <div
+                    key={i}
+                    style={{ left: `${left}%`, top: `${top}%`, width: `${wPct}%`, height: `${hPct}%` }}
+                    className={`absolute rounded-xl border ${bg} flex items-center justify-center pointer-events-none`}
+                  >
+                    <span className="text-[8px] sm:text-[9px] font-black uppercase tracking-widest text-center px-1">
+                      {b.label}
+                    </span>
+                  </div>
+                );
+              })}
+
+              {/* District Roads (North-South) */}
+              {verticalRoads.map((rx) => {
+                const leftPct = toMapPercentX(rx);
+                const isMain = rx === 0;
+                const roadWidthPct = Math.max(1.5, ((isMain ? 18 : 14) / baseSpan) * 100);
+                return (
+                  <div
+                    key={`v-${rx}`}
+                    style={{
+                      left: `${leftPct}%`,
+                      width: `${roadWidthPct}%`,
+                      transform: 'translateX(-50%)',
+                    }}
+                    className={`absolute top-0 bottom-0 pointer-events-none ${
+                      isMain
+                        ? 'bg-slate-700/85 border-x border-cyan-400/40'
+                        : 'bg-slate-800/80 border-x border-slate-600/40'
+                    }`}
+                  >
+                    <div
+                      className={`h-full w-[1.5px] mx-auto ${
+                        isMain ? 'bg-amber-400/70' : 'bg-amber-400/35'
+                      }`}
+                    />
+                  </div>
+                );
+              })}
+
+              {/* District Roads (East-West) */}
+              {horizontalRoads.map((rz) => {
+                const topPct = toMapPercentZ(rz);
+                const isMain = rz === 0;
+                const roadHeightPct = Math.max(1.5, ((isMain ? 14 : 12) / baseSpan) * 100);
+                return (
+                  <div
+                    key={`h-${rz}`}
+                    style={{
+                      top: `${topPct}%`,
+                      height: `${roadHeightPct}%`,
+                      transform: 'translateY(-50%)',
+                    }}
+                    className={`absolute left-0 right-0 pointer-events-none ${
+                      isMain
+                        ? 'bg-slate-700/85 border-y border-cyan-400/40'
+                        : 'bg-slate-800/80 border-y border-slate-600/40'
+                    }`}
+                  >
+                    <div
+                      className={`w-full h-[1.5px] my-auto ${
+                        isMain ? 'bg-amber-400/70' : 'bg-amber-400/35'
+                      }`}
+                    />
+                  </div>
+                );
+              })}
+
+              {/* Outer City Ring Boulevard & Curved Parkways SVG */}
+              <svg
+                viewBox="0 0 100 100"
+                className="absolute inset-0 w-full h-full pointer-events-none"
+                preserveAspectRatio="none"
+              >
+                <ellipse
+                  cx={toMapPercentX(0)}
+                  cy={toMapPercentZ(0)}
+                  rx={(105 / baseSpan) * 100}
+                  ry={(105 / baseSpan) * 100}
+                  fill="none"
+                  stroke="rgba(56, 189, 248, 0.22)"
+                  strokeWidth="0.6"
+                  strokeDasharray="2 1.5"
+                />
+                {[
+                  { cx: 120, cz: -40 },
+                  { cx: -40, cz: 120 },
+                  { cx: 120, cz: 120 },
+                  { cx: -120, cz: -120 },
+                ].map((sc, idx) => {
+                  const x0 = toMapPercentX(sc.cx - 40);
+                  const z0 = toMapPercentZ(sc.cz - 14);
+                  const c1x = toMapPercentX(sc.cx - 12);
+                  const c1z = toMapPercentZ(sc.cz - 14);
+                  const c2x = toMapPercentX(sc.cx + 12);
+                  const c2z = toMapPercentZ(sc.cz + 14);
+                  const x1 = toMapPercentX(sc.cx + 40);
+                  const z1 = toMapPercentZ(sc.cz + 14);
+                  const d = `M ${x0} ${z0} C ${c1x} ${c1z}, ${c2x} ${c2z}, ${x1} ${z1}`;
+                  return (
+                    <g key={`sc-${idx}`}>
+                      <path d={d} fill="none" stroke="rgba(51, 65, 85, 0.85)" strokeWidth="2.8" strokeLinecap="round" />
+                      <path d={d} fill="none" stroke="rgba(250, 204, 21, 0.45)" strokeWidth="0.45" strokeDasharray="1.5 1.2" />
+                    </g>
+                  );
+                })}
+              </svg>
 
               {/* Central Plaza Roundabout */}
-              <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 w-28 h-28 rounded-full border-2 border-cyan-400/30 bg-cyan-950/20 flex items-center justify-center pointer-events-none">
-                <div className="w-16 h-16 rounded-full border border-dashed border-cyan-400/50 animate-spin-slow" />
-                <span className="absolute text-[8px] font-black uppercase text-cyan-400/80 tracking-widest">
+              <div
+                style={{
+                  left: `${toMapPercentX(0)}%`,
+                  top: `${toMapPercentZ(0)}%`,
+                  width: `${Math.max(10, (36 / baseSpan) * 100)}%`,
+                  height: `${Math.max(10, (36 / baseSpan) * 100)}%`,
+                }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-2 border-cyan-400/45 bg-cyan-950/40 flex items-center justify-center pointer-events-none"
+              >
+                <span className="text-[8px] font-black uppercase text-cyan-300 tracking-widest">
                   Plaza
                 </span>
               </div>
+
+              {/* Street Name Labels */}
+              <span
+                style={{ left: `${toMapPercentX(0)}%`, top: `${toMapPercentZ(95)}%` }}
+                className="absolute -translate-x-1/2 -translate-y-1/2 px-1.5 py-0.5 rounded bg-black/65 text-[8px] font-mono font-bold text-amber-300/90 pointer-events-none whitespace-nowrap"
+              >
+                Grand Highway
+              </span>
+
+              {/* Parked Garage Cars */}
+              {parkedCarPositions.map((car, idx) => {
+                const cx = toMapPercentX(car.x);
+                const cz = toMapPercentZ(car.z);
+                if (cx < 0 || cx > 100 || cz < 0 || cz > 100) return null;
+                return (
+                  <div
+                    key={`car-${idx}`}
+                    style={{ left: `${cx}%`, top: `${cz}%` }}
+                    title={car.label || 'Available Car'}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-2.5 h-2.5 rounded-sm bg-emerald-400 border border-black shadow pointer-events-none z-10"
+                  />
+                );
+              })}
+
+              {/* Live AI Traffic Vehicles */}
+              {trafficPositions.map((tv, idx) => {
+                const tx = toMapPercentX(tv.x);
+                const tz = toMapPercentZ(tv.z);
+                if (tx < 0 || tx > 100 || tz < 0 || tz > 100) return null;
+                return (
+                  <div
+                    key={`tv-${idx}`}
+                    style={{ left: `${tx}%`, top: `${tz}%` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 w-2 h-2 rounded-full bg-amber-400/90 border border-black/60 pointer-events-none z-10"
+                  />
+                );
+              })}
 
               {/* Station Markers / Gaming Hub Pins */}
               {filteredStations.map((st) => {
                 const mx = toMapPercentX(st.position.x);
                 const my = toMapPercentZ(st.position.z);
+                if (mx < -5 || mx > 105 || my < -5 || my > 105) return null;
                 const isSelected = selectedStation?.id === st.id;
                 const dist = Math.round(
                   Math.hypot(playerPos.x - st.position.x, playerPos.z - st.position.z)
@@ -221,41 +475,39 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 return (
                   <button
                     key={st.id}
-                    onClick={() => handleSelect(st)}
+                    onClick={(e) => {
+                      e.stopPropagation();
+                      handleSelect(st);
+                    }}
                     style={{ left: `${mx}%`, top: `${my}%` }}
                     className={`absolute -translate-x-1/2 -translate-y-1/2 group flex flex-col items-center transition-all ${
-                      isSelected ? 'z-30 scale-125' : 'z-20 hover:scale-110'
+                      isSelected ? 'z-30 scale-110' : 'z-20 hover:scale-105'
                     }`}
                   >
-                    {/* Pulsing Pin Icon */}
                     <div
-                      className={`relative flex items-center justify-center w-8 h-8 rounded-2xl shadow-xl transition-all ${
+                      className={`relative flex items-center justify-center w-7 h-7 sm:w-8 sm:h-8 rounded-2xl shadow-xl transition-all ${
                         isSelected
                           ? 'bg-cyan-400 text-black shadow-cyan-400/50 ring-4 ring-cyan-400/30'
-                          : 'bg-lounge-800 text-white border border-white/20 hover:border-cyan-400'
+                          : 'bg-lounge-800 text-white border border-white/25 hover:border-cyan-400'
                       }`}
                     >
-                      <span className="text-sm">{st.icon}</span>
-                      {isSelected && (
-                        <div className="absolute -inset-1 rounded-2xl border-2 border-cyan-400 animate-ping opacity-50" />
-                      )}
+                      <span className="text-xs sm:text-sm">{st.icon}</span>
                     </div>
 
-                    {/* Compact Label */}
                     <span
-                      className={`mt-1 px-1.5 py-0.5 rounded text-[9px] font-bold whitespace-nowrap shadow-md ${
+                      className={`mt-0.5 px-1.5 py-0.5 rounded text-[9px] font-bold whitespace-nowrap shadow-md ${
                         isSelected
                           ? 'bg-cyan-400 text-black'
-                          : 'bg-black/75 text-slate-300 group-hover:text-white'
+                          : 'bg-black/80 text-slate-200 group-hover:text-white'
                       }`}
                     >
-                      {st.title.split(' ')[0]} ({dist}m)
+                      {SHORT_LABELS[st.id] || st.title} ({dist}m)
                     </span>
                   </button>
                 );
               })}
 
-              {/* Live Player Position Indicator */}
+              {/* Live Player Position & Heading Arrow */}
               <div
                 style={{
                   left: `${playerMapX}%`,
@@ -264,33 +516,46 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 }}
                 className="absolute z-40 flex items-center justify-center transition-all duration-75 pointer-events-none"
               >
-                {/* Heading Beam */}
-                <div className="absolute -top-3 w-0 h-0 border-x-4 border-x-transparent border-b-6 border-b-cyan-400" />
-                {/* Player Dot */}
+                <div className="absolute -top-3.5 w-0 h-0 border-x-[5px] border-x-transparent border-b-[8px] border-b-cyan-300 drop-shadow" />
                 <div className="w-4 h-4 rounded-full bg-cyan-400 border-2 border-white shadow-xl shadow-cyan-400 ring-4 ring-cyan-400/30 flex items-center justify-center">
                   <div className="w-1.5 h-1.5 bg-black rounded-full" />
                 </div>
               </div>
 
-              {/* Compass Compass Rose in corner */}
-              <div className="absolute top-3 left-3 flex flex-col items-center bg-black/60 backdrop-blur-md px-2 py-1 rounded-xl border border-white/10 text-[10px] font-mono font-black text-cyan-400">
+              {/* Compass & Coordinates Overlay */}
+              <div className="absolute top-3 left-3 flex items-center gap-2 bg-black/70 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/10 text-[10px] font-mono font-black text-cyan-400 pointer-events-none">
                 <span>N ▲</span>
+                <span className="text-slate-400 font-normal">
+                  ({Math.round(playerPos.x)}, {Math.round(playerPos.z)})
+                </span>
               </div>
 
-              {/* Map Scale Indicator */}
-              <div className="absolute bottom-3 left-3 bg-black/60 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/10 text-[9px] font-mono text-slate-400">
-                Scale: 110m City Sector
+              {/* Legend & Scale */}
+              <div className="absolute bottom-3 left-3 right-3 flex items-center justify-between gap-2 pointer-events-none">
+                <div className="bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/10 text-[9px] font-mono text-slate-300">
+                  Grid: {Math.round(baseSpan)}m × {Math.round(baseSpan)}m
+                </div>
+                <div className="hidden sm:flex items-center gap-2.5 bg-black/75 backdrop-blur-md px-2.5 py-1 rounded-xl border border-white/10 text-[9px] text-slate-300">
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-cyan-400 inline-block" /> You
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-sm bg-emerald-400 inline-block" /> Cars
+                  </span>
+                  <span className="flex items-center gap-1">
+                    <span className="w-2 h-2 rounded-full bg-amber-400 inline-block" /> Traffic
+                  </span>
+                </div>
               </div>
             </div>
           </div>
 
           {/* Right Panel: Selected Gaming Hub Inspector & Actions */}
-          <div className="w-full lg:w-96 border-t lg:border-t-0 lg:border-l border-white/10 bg-lounge-800/95 p-6 flex flex-col justify-between overflow-y-auto">
+          <div className="w-full lg:w-96 border-t lg:border-t-0 lg:border-l border-white/10 bg-lounge-800/95 p-4 sm:p-6 flex flex-col justify-between overflow-y-auto shrink-0">
             {selectedStation ? (
-              <div className="flex flex-col gap-5">
-                {/* Station Banner */}
-                <div className="flex items-start gap-4">
-                  <div className="flex items-center justify-center w-14 h-14 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-blue-500/20 border border-cyan-500/30 text-3xl shadow-xl">
+              <div className="flex flex-col gap-4">
+                <div className="flex items-start gap-3.5">
+                  <div className="flex items-center justify-center w-12 h-12 sm:w-14 sm:h-14 rounded-2xl bg-gradient-to-tr from-cyan-500/20 to-blue-500/20 border border-cyan-500/30 text-2xl sm:text-3xl shadow-xl">
                     {selectedStation.icon}
                   </div>
                   <div className="flex-1">
@@ -303,7 +568,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                     >
                       {selectedStation.status}
                     </span>
-                    <h3 className="text-xl font-black text-white leading-tight">
+                    <h3 className="text-lg sm:text-xl font-black text-white leading-tight">
                       {selectedStation.title}
                     </h3>
                     <span className="text-xs text-slate-400 font-semibold">
@@ -312,8 +577,7 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   </div>
                 </div>
 
-                {/* Telemetry Stats */}
-                <div className="grid grid-cols-2 gap-2 p-3.5 rounded-2xl bg-black/40 border border-white/5">
+                <div className="grid grid-cols-2 gap-2 p-3 rounded-2xl bg-black/40 border border-white/5">
                   <div className="flex flex-col">
                     <span className="text-[10px] text-slate-400 uppercase font-bold tracking-wider">
                       Distance
@@ -340,18 +604,17 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   </div>
                 </div>
 
-                {/* Hub Description */}
-                <div className="flex flex-col gap-1.5">
+                <div className="flex flex-col gap-1">
                   <h4 className="text-xs font-bold text-slate-300 uppercase tracking-wider">
                     Venue Overview
                   </h4>
                   <p className="text-xs text-slate-400 leading-relaxed">
                     {selectedStation.id === 'wwe-fighters'
-                      ? 'The grand combat arena! Features 3D wrestling matches with jabs, dropkicks, defensive blocks, and cinematic finisher slams against AI or in pass-and-play.'
+                      ? 'The grand combat arena! Features 3D wrestling matches with jabs, dropkicks, defensive blocks, and cinematic finisher slams against AI, 2P local, or online.'
                       : selectedStation.id === 'tictactoe-3d'
                       ? 'Cyber tabletop pavilion with metallic holographic pieces, Minimax AI difficulty levels, and 3D spatial camera controls.'
                       : selectedStation.id === 'connect4-3d'
-                      ? 'Vertical gravity-dropping 4-in-a-row checkers with realistic drop physics and tactical opponent AI.'
+                      ? 'Vertical gravity-dropping 4-in-a-row checkers with realistic drop physics and multi-tier tactical opponent AI.'
                       : selectedStation.id === 'bowling'
                       ? 'Ten-pin hardwood bowling alleys with spin physics and pin collision dynamics.'
                       : selectedStation.id === 'pool-8ball'
@@ -360,34 +623,32 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   </p>
                 </div>
 
-                {/* Player Current State Status */}
                 <div className="flex items-center gap-2.5 p-3 rounded-xl bg-white/5 border border-white/5 text-xs text-slate-300">
                   {isDriving ? (
                     <>
-                      <Car className="w-4 h-4 text-amber-400" />
-                      <span>Driving Sports Car (Fast Travel will warp car + driver)</span>
+                      <Car className="w-4 h-4 text-amber-400 shrink-0" />
+                      <span>Driving Vehicle (Fast Travel warps car + driver)</span>
                     </>
                   ) : (
                     <>
-                      <Footprints className="w-4 h-4 text-cyan-400" />
-                      <span>On Foot (Fast Travel will teleport avatar directly)</span>
+                      <Footprints className="w-4 h-4 text-cyan-400 shrink-0" />
+                      <span>On Foot (Fast Travel teleports avatar directly)</span>
                     </>
                   )}
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-center justify-center h-48 text-center text-slate-500">
+              <div className="flex flex-col items-center justify-center h-40 text-center text-slate-500">
                 <MapPin className="w-8 h-8 mb-2 opacity-50" />
                 <p className="text-xs">Select any Gaming Hub pin on the map to inspect details.</p>
               </div>
             )}
 
-            {/* Action Buttons */}
             {selectedStation && (
-              <div className="flex flex-col gap-2.5 pt-4 border-t border-white/10 mt-4">
+              <div className="flex flex-col gap-2 pt-3 border-t border-white/10 mt-3">
                 <button
                   onClick={() => handleWarp(selectedStation)}
-                  className="w-full flex items-center justify-center gap-2 py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-xl shadow-cyan-500/25 transition-all"
+                  className="w-full flex items-center justify-center gap-2 py-2.5 sm:py-3 rounded-2xl bg-gradient-to-r from-cyan-500 to-blue-500 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-xl shadow-cyan-500/25 transition-all"
                 >
                   <Navigation className="w-4 h-4 fill-current" />
                   <span>Fast Travel Here</span>

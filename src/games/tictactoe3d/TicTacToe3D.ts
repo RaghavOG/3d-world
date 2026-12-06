@@ -28,6 +28,10 @@ export class TicTacToe3D extends BaseGameEngine {
   public currentTurn: 'X' | 'O' = 'X';
   public isGameOver: boolean = false;
   public isAiThinking: boolean = false;
+  private lastWinner: 'X' | 'O' | 'draw' | null = null;
+  private aiTimer: ReturnType<typeof setTimeout> | null = null;
+  private ghostXGroup: THREE.Group | null = null;
+  private ghostOMesh: THREE.Mesh | null = null;
 
   // Scores
   public scoreX: number = 0;
@@ -202,14 +206,29 @@ export class TicTacToe3D extends BaseGameEngine {
 
   private createGhostPiece() {
     this.ghostPiece = new THREE.Group();
-    // Default preview X
+
+    const xGroup = new THREE.Group();
     const bar1 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 1.5), this.ghostMaterial);
     bar1.rotation.y = Math.PI / 4;
     const bar2 = new THREE.Mesh(new THREE.BoxGeometry(0.3, 0.3, 1.5), this.ghostMaterial);
     bar2.rotation.y = -Math.PI / 4;
-    this.ghostPiece.add(bar1, bar2);
+    xGroup.add(bar1, bar2);
+    this.ghostXGroup = xGroup;
+
+    const oMesh = new THREE.Mesh(new THREE.TorusGeometry(0.55, 0.15, 12, 24), this.ghostMaterial);
+    oMesh.rotation.x = Math.PI / 2;
+    oMesh.visible = false;
+    this.ghostOMesh = oMesh;
+
+    this.ghostPiece.add(xGroup, oMesh);
     this.ghostPiece.visible = false;
     this.scene.add(this.ghostPiece);
+  }
+
+  private syncGhostAppearance() {
+    if (this.ghostXGroup) this.ghostXGroup.visible = this.currentTurn === 'X';
+    if (this.ghostOMesh) this.ghostOMesh.visible = this.currentTurn === 'O';
+    this.ghostMaterial.color.set(this.currentTurn === 'X' ? 0x00f0ff : 0xfbbf24);
   }
 
   private createXMesh(): THREE.Group {
@@ -260,6 +279,7 @@ export class TicTacToe3D extends BaseGameEngine {
           soundEngine.playHover();
         }
         if (this.ghostPiece) {
+          this.syncGhostAppearance();
           this.ghostPiece.position.copy(hit.position);
           this.ghostPiece.position.y = 0.45;
           this.ghostPiece.visible = true;
@@ -278,7 +298,7 @@ export class TicTacToe3D extends BaseGameEngine {
 
   protected onGamePointerUp(e: PointerEvent) {
     // If user dragged more than a few pixels, treat as camera orbit, not a click
-    const deltaMove = Math.hypot(e.clientX - this.prevPointerX, e.clientY - this.prevPointerY);
+    const deltaMove = Math.hypot(e.clientX - this.dragStartX, e.clientY - this.dragStartY);
     if (deltaMove > 8) return;
 
     if (this.isGameOver || this.isAiThinking) return;
@@ -294,6 +314,38 @@ export class TicTacToe3D extends BaseGameEngine {
         this.makeMove(idx, this.currentTurn);
       }
     }
+  }
+
+  /** Public read-only snapshot for HUD / MCP AI agents */
+  public getBoardSnapshot(): { board: PlayerSymbol[]; emptyCells: number[] } {
+    const emptyCells: number[] = [];
+    for (let i = 0; i < this.board.length; i++) {
+      if (this.board[i] === null) emptyCells.push(i);
+    }
+    return { board: [...this.board], emptyCells };
+  }
+
+  /** Picks a strong tactical cell index for the current turn */
+  public getSuggestedMove(symbol: 'X' | 'O' = this.currentTurn): number {
+    const empty = this.getBoardSnapshot().emptyCells;
+    if (empty.length === 0) return -1;
+    const opp: 'X' | 'O' = symbol === 'X' ? 'O' : 'X';
+
+    for (const idx of empty) {
+      const copy = [...this.board];
+      copy[idx] = symbol;
+      if (this.checkWin(copy, symbol)) return idx;
+    }
+    for (const idx of empty) {
+      const copy = [...this.board];
+      copy[idx] = opp;
+      if (this.checkWin(copy, opp)) return idx;
+    }
+    if (empty.includes(4)) return 4;
+    for (const corner of [0, 2, 6, 8]) {
+      if (empty.includes(corner)) return corner;
+    }
+    return empty[0];
   }
 
   public makeMove(index: number, symbol: 'X' | 'O') {
@@ -333,7 +385,11 @@ export class TicTacToe3D extends BaseGameEngine {
     if (this.mode === 'vs-ai' && this.currentTurn === 'O') {
       this.isAiThinking = true;
       this.notifyState();
-      setTimeout(() => this.triggerAiMove(), 450);
+      if (this.aiTimer) clearTimeout(this.aiTimer);
+      this.aiTimer = setTimeout(() => {
+        this.aiTimer = null;
+        this.triggerAiMove();
+      }, 450);
     }
   }
 
@@ -439,6 +495,7 @@ export class TicTacToe3D extends BaseGameEngine {
 
   private handleGameOver(winner: 'X' | 'O' | 'draw', line: number[] | null) {
     this.isGameOver = true;
+    this.lastWinner = winner;
 
     if (winner === 'draw') {
       this.draws++;
@@ -485,7 +542,7 @@ export class TicTacToe3D extends BaseGameEngine {
     if (this.onStateUpdate) {
       this.onStateUpdate({
         currentTurn: this.currentTurn,
-        winner: winner ?? (this.isGameOver ? (this.scoreX > this.scoreO ? 'X' : 'O') : null),
+        winner: winner ?? (this.isGameOver ? this.lastWinner : null),
         winningLine,
         isAiThinking: this.isAiThinking,
         scoreX: this.scoreX,
@@ -519,8 +576,13 @@ export class TicTacToe3D extends BaseGameEngine {
   }
 
   public reset() {
+    if (this.aiTimer) {
+      clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
     this.board = Array(9).fill(null);
     this.isGameOver = false;
+    this.lastWinner = null;
     this.isAiThinking = false;
     this.currentTurn = 'X';
 
@@ -539,5 +601,13 @@ export class TicTacToe3D extends BaseGameEngine {
     }
 
     this.notifyState();
+  }
+
+  public destroy() {
+    if (this.aiTimer) {
+      clearTimeout(this.aiTimer);
+      this.aiTimer = null;
+    }
+    super.destroy();
   }
 }

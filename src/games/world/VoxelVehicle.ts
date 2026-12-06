@@ -3,19 +3,22 @@ import * as THREE from 'three';
 export class VoxelVehicle {
   public group: THREE.Group;
   public proceduralBody: THREE.Group;
-  public chassis: THREE.Mesh;
+  public chassis: THREE.Mesh | null = null;
   public wheels: THREE.Mesh[] = [];
   public frontWheelsGroup: THREE.Group[] = [];
   public wheelMounts: THREE.Group[] = [];
-  public leftHeadlightSpot!: THREE.SpotLight;
-  public rightHeadlightSpot!: THREE.SpotLight;
+  public leftHeadlightSpot: THREE.SpotLight | null = null;
+  public rightHeadlightSpot: THREE.SpotLight | null = null;
   public customModel: THREE.Group | null = null;
+  private static modelFitCache = new Map<string, { scale: number; offsetX: number; offsetY: number; offsetZ: number }>();
 
   // Authentic Roadster Body & Wheel Groups
   public roadsterGroup: THREE.Group | null = null;
   public roadsterWheels: THREE.Group[] = [];
   public roadsterFrontWheels: THREE.Group[] = [];
   public taillightMaterials: THREE.MeshStandardMaterial[] = [];
+  private doorPivot: THREE.Group;
+  private doorMesh: THREE.Mesh;
 
   // Drift Tire Smoke Particle System
   private smokeParticles: { mesh: THREE.Mesh; life: number; maxLife: number; velocity: THREE.Vector3 }[] = [];
@@ -39,7 +42,9 @@ export class VoxelVehicle {
   public maxSteerAngle = 0.65;
   public steerSpeed = 7.0;
 
-  constructor(color: number = 0x00f0ff) {
+  constructor(color: number = 0x00f0ff, opts: { enableSpotLights?: boolean; skipProcedural?: boolean } = {}) {
+    const enableSpotLights = opts.enableSpotLights ?? false;
+    const skipProcedural = opts.skipProcedural ?? false;
     this.group = new THREE.Group();
     this.proceduralBody = new THREE.Group();
     this.group.add(this.proceduralBody);
@@ -72,6 +77,23 @@ export class VoxelVehicle {
     this.tracerRight.position.set(0.85, 0.45, -2.6);
 
     this.group.add(this.tracerLeft, this.tracerRight);
+
+    // Driver-side swinging door panel (hinged at front pillar, revealed during hijack/entry)
+    this.doorPivot = new THREE.Group();
+    this.doorPivot.position.set(-0.98, 0.62, 0.65);
+    this.doorMesh = new THREE.Mesh(
+      new THREE.BoxGeometry(0.1, 0.52, 1.15),
+      new THREE.MeshStandardMaterial({ color, roughness: 0.25, metalness: 0.8 })
+    );
+    this.doorMesh.position.set(0, 0, -0.57);
+    this.doorPivot.add(this.doorMesh);
+    this.doorPivot.visible = false;
+    this.group.add(this.doorPivot);
+
+    if (skipProcedural) {
+      this.proceduralBody.visible = false;
+      return;
+    }
 
     // 1. Sleek Sportscar Body
     const bodyMat = new THREE.MeshStandardMaterial({
@@ -147,20 +169,22 @@ export class VoxelVehicle {
     rightHead.position.set(0.75, 0.65, 2.31);
     this.proceduralBody.add(leftHead, rightHead);
 
-    // Spotlight Beams
-    this.leftHeadlightSpot = new THREE.SpotLight(0xffffff, 4, 35, Math.PI / 6, 0.4);
-    this.leftHeadlightSpot.position.set(-0.75, 0.7, 2.4);
-    const leftTarget = new THREE.Object3D();
-    leftTarget.position.set(-0.75, 0, 18);
-    this.group.add(this.leftHeadlightSpot, leftTarget);
-    this.leftHeadlightSpot.target = leftTarget;
+    // Spotlight Beams (only created on primary car so runtime hijacking/spawning never triggers global WebGL shader recompiles)
+    if (enableSpotLights) {
+      this.leftHeadlightSpot = new THREE.SpotLight(0xffffff, 4, 35, Math.PI / 6, 0.4);
+      this.leftHeadlightSpot.position.set(-0.75, 0.7, 2.4);
+      const leftTarget = new THREE.Object3D();
+      leftTarget.position.set(-0.75, 0, 18);
+      this.group.add(this.leftHeadlightSpot, leftTarget);
+      this.leftHeadlightSpot.target = leftTarget;
 
-    this.rightHeadlightSpot = new THREE.SpotLight(0xffffff, 4, 35, Math.PI / 6, 0.4);
-    this.rightHeadlightSpot.position.set(0.75, 0.7, 2.4);
-    const rightTarget = new THREE.Object3D();
-    rightTarget.position.set(0.75, 0, 18);
-    this.group.add(this.rightHeadlightSpot, rightTarget);
-    this.rightHeadlightSpot.target = rightTarget;
+      this.rightHeadlightSpot = new THREE.SpotLight(0xffffff, 4, 35, Math.PI / 6, 0.4);
+      this.rightHeadlightSpot.position.set(0.75, 0.7, 2.4);
+      const rightTarget = new THREE.Object3D();
+      rightTarget.position.set(0.75, 0, 18);
+      this.group.add(this.rightHeadlightSpot, rightTarget);
+      this.rightHeadlightSpot.target = rightTarget;
+    }
 
     // Glowing Neon Taillights
     const tailMat = new THREE.MeshBasicMaterial({ color: 0xf43f5e });
@@ -304,7 +328,7 @@ export class VoxelVehicle {
   /**
    * Mount a realistic Kenney GLB vehicle model onto this physics controller
    */
-  public setCustomModel(model: THREE.Group, targetLength: number = 4.4) {
+  public setCustomModel(model: THREE.Group, targetLength: number = 4.4, cacheKey?: string) {
     if (this.roadsterGroup) return; // Keep high-fidelity roadster if already mounted
     if (this.customModel) {
       this.group.remove(this.customModel);
@@ -320,17 +344,32 @@ export class VoxelVehicle {
 
     // Kenney vehicles point -Z: rotate to face +Z, normalise length and sit the tyres on the ground
     this.customModel.rotation.set(0, Math.PI, 0);
-    this.customModel.scale.set(1, 1, 1);
-    this.customModel.position.set(0, 0, 0);
-    this.customModel.updateMatrixWorld(true);
-    const box = new THREE.Box3().setFromObject(this.customModel);
-    const size = box.getSize(new THREE.Vector3());
-    const k = size.z > 0.01 ? targetLength / size.z : 1.4;
-    this.customModel.scale.set(k, k, k);
-    this.customModel.updateMatrixWorld(true);
-    const fitted = new THREE.Box3().setFromObject(this.customModel);
-    const center = fitted.getCenter(new THREE.Vector3());
-    this.customModel.position.set(-center.x, -fitted.min.y, -center.z);
+    const key = cacheKey ? `${cacheKey}:${targetLength}` : null;
+    const cached = key ? VoxelVehicle.modelFitCache.get(key) : undefined;
+    if (cached) {
+      this.customModel.scale.set(cached.scale, cached.scale, cached.scale);
+      this.customModel.position.set(cached.offsetX, cached.offsetY, cached.offsetZ);
+    } else {
+      this.customModel.scale.set(1, 1, 1);
+      this.customModel.position.set(0, 0, 0);
+      this.customModel.updateMatrixWorld(true);
+      const box = new THREE.Box3().setFromObject(this.customModel);
+      const size = box.getSize(new THREE.Vector3());
+      const k = size.z > 0.01 ? targetLength / size.z : 1.4;
+      this.customModel.scale.set(k, k, k);
+      this.customModel.updateMatrixWorld(true);
+      const fitted = new THREE.Box3().setFromObject(this.customModel);
+      const center = fitted.getCenter(new THREE.Vector3());
+      this.customModel.position.set(-center.x, -fitted.min.y, -center.z);
+      if (key) {
+        VoxelVehicle.modelFitCache.set(key, {
+          scale: k,
+          offsetX: -center.x,
+          offsetY: -fitted.min.y,
+          offsetZ: -center.z,
+        });
+      }
+    }
 
     this.group.add(this.customModel);
   }
@@ -400,6 +439,13 @@ export class VoxelVehicle {
   /**
    * Dynamically flare rear brake lights when slowing down or in reverse
    */
+  public setDoorOpen(ratio: number) {
+    const clamped = Math.max(0, Math.min(1, ratio));
+    this.doorPivot.visible = clamped > 0.02;
+    // Swing driver-side door outward (-Y rotation pivots -Z door edge outward toward -X)
+    this.doorPivot.rotation.y = -clamped * 1.25;
+  }
+
   public setBrakingState(isBraking: boolean) {
     const intensity = isBraking ? 3.5 : 1.4;
     this.taillightMaterials.forEach((mat) => {
@@ -472,7 +518,7 @@ export class VoxelVehicle {
 
       // Subtle chassis roll during turns
       const roll = -this.steerAngle * (this.speed / this.maxSpeed) * 0.14;
-      this.chassis.rotation.z = roll;
+      if (this.chassis) this.chassis.rotation.z = roll;
       if (this.customModel) {
         this.customModel.rotation.z = roll;
       }
@@ -480,7 +526,7 @@ export class VoxelVehicle {
         this.roadsterGroup.rotation.z = roll;
       }
     } else {
-      this.chassis.rotation.z = 0;
+      if (this.chassis) this.chassis.rotation.z = 0;
       if (this.customModel) {
         this.customModel.rotation.z = 0;
       }

@@ -5,6 +5,7 @@ import { Connect4_3D, Connect4Status } from '@/games/connect4/Connect4_3D';
 import { GameMode, AIDifficulty } from '@/lib/types';
 import { Bot, Users, Sparkles, RefreshCw, Trophy } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
+import { mcpBridge } from '@/lib/mcpBridge';
 
 export const Connect4Canvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -35,8 +36,10 @@ export const Connect4Canvas: React.FC = () => {
 
     game.init(containerRef.current);
     gameRef.current = game;
+    mcpBridge.setConnect4(game);
 
     return () => {
+      mcpBridge.setConnect4(null);
       game.destroy();
       gameRef.current = null;
     };
@@ -147,7 +150,7 @@ export const Connect4Canvas: React.FC = () => {
         {/* AI Difficulty (only when vs-ai) */}
         {mode === 'vs-ai' && (
           <div className="flex items-center p-1 rounded-2xl bg-slate-900/80 backdrop-blur-md border border-white/10 shadow-lg">
-            {(['normal', 'hard'] as AIDifficulty[]).map((diff) => (
+            {(['easy', 'medium', 'hard'] as AIDifficulty[]).map((diff) => (
               <button
                 key={diff}
                 onClick={() => handleDifficultyChange(diff)}
@@ -157,7 +160,7 @@ export const Connect4Canvas: React.FC = () => {
                     : 'text-slate-400 hover:text-white'
                 }`}
               >
-                {diff === 'hard' ? 'Tactical AI' : 'Casual'}
+                {diff === 'hard' ? 'Master' : diff === 'medium' ? 'Tactical' : 'Casual'}
               </button>
             ))}
           </div>

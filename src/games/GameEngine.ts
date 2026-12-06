@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { mcpBridge } from '@/lib/mcpBridge';
 
 export abstract class BaseGameEngine {
   protected container: HTMLElement | null = null;
@@ -19,6 +20,8 @@ export abstract class BaseGameEngine {
   // Camera Orbit parameters
   public enableOrbit = true;
   protected isDragging = false;
+  protected dragStartX = 0;
+  protected dragStartY = 0;
   protected prevPointerX = 0;
   protected prevPointerY = 0;
   protected target = new THREE.Vector3(0, 0, 0);
@@ -125,7 +128,7 @@ export abstract class BaseGameEngine {
     window.addEventListener('pointerup', this.onPointerUpBound);
     this.container.addEventListener('wheel', this.onWheelBound, { passive: true });
     window.addEventListener('resize', this.onResizeBound);
-    window.addEventListener('omniplay:reset', this.onResetEventBound);
+    window.addEventListener('iraya:reset', this.onResetEventBound);
   }
 
   private onPointerDownBound = (e: PointerEvent) => this.handlePointerDown(e);
@@ -136,6 +139,8 @@ export abstract class BaseGameEngine {
 
   protected handlePointerDown(e: PointerEvent) {
     this.updatePointerCoords(e);
+    this.dragStartX = e.clientX;
+    this.dragStartY = e.clientY;
     if (this.enableOrbit) {
       this.isDragging = true;
       this.prevPointerX = e.clientX;
@@ -193,6 +198,7 @@ export abstract class BaseGameEngine {
     this.update(delta);
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
+      mcpBridge.onAfterRender(this.renderer.domElement);
     }
   };
 
@@ -210,7 +216,7 @@ export abstract class BaseGameEngine {
     window.removeEventListener('pointermove', this.onPointerMoveBound);
     window.removeEventListener('pointerup', this.onPointerUpBound);
     window.removeEventListener('resize', this.onResizeBound);
-    window.removeEventListener('omniplay:reset', this.onResetEventBound);
+    window.removeEventListener('iraya:reset', this.onResetEventBound);
 
     if (this.renderer) {
       this.renderer.dispose();

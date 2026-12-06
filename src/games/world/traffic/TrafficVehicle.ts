@@ -3,6 +3,8 @@ import RAPIER from '@dimforge/rapier3d-compat';
 import { AssetLoader, ASSET_KEYS } from '../AssetLoader';
 import { PhysicsWorld } from '../physics/PhysicsWorld';
 import { getTrafficSignal } from '../RoadGenerator';
+import { VoxelAvatar } from '../VoxelAvatar';
+import { CAR_SPECS, CarSpec } from '../physics/CarSpecs';
 
 export interface WorldRoadLane {
   id: string;
@@ -13,6 +15,14 @@ export interface WorldRoadLane {
   length: number;
 }
 
+const DRIVER_PALETTES = [
+  { hoodieColor: 0x3b82f6, pantsColor: 0x1e293b, hairColor: 0x27272a, headphoneColor: 0x38bdf8 },
+  { hoodieColor: 0xef4444, pantsColor: 0x0f172a, hairColor: 0x451a03, headphoneColor: 0xfacc15 },
+  { hoodieColor: 0x10b981, pantsColor: 0x1e293b, hairColor: 0x713f12, headphoneColor: 0xf43f5e },
+  { hoodieColor: 0xf59e0b, pantsColor: 0x334155, hairColor: 0x18181b, headphoneColor: 0x00f0ff },
+  { hoodieColor: 0xa855f7, pantsColor: 0x1e1b4b, hairColor: 0x3f3f46, headphoneColor: 0x10b981 },
+];
+
 export class TrafficVehicle {
   public group: THREE.Group;
   public colliderBody: RAPIER.RigidBody | null = null;
@@ -22,9 +32,13 @@ export class TrafficVehicle {
   public targetSpeed: number;
   public maxSpeed: number;
   public isDespawned = false;
+  public isBeingHijacked = false;
+
+  public modelKey: string;
+  public spec: CarSpec;
+  public driverAvatar: VoxelAvatar | null = null;
 
   private scene: THREE.Scene;
-  private modelKey: string;
   private brakeLights: THREE.Mesh[] = [];
   private headlights: THREE.Mesh[] = [];
 
@@ -38,13 +52,15 @@ export class TrafficVehicle {
     this.currentLane = lane;
     this.progress = initialProgress;
 
-    const vehicleKeys = [
-      ASSET_KEYS.SEDAN_SPORTS,
-      ASSET_KEYS.SUV_LUXURY,
-      ASSET_KEYS.POLICE,
-      ASSET_KEYS.RACE_FUTURE,
+    const modelToSpec: Array<{ key: string; spec: CarSpec }> = [
+      { key: ASSET_KEYS.SEDAN_SPORTS, spec: CAR_SPECS[0] },
+      { key: ASSET_KEYS.SUV_LUXURY, spec: CAR_SPECS[2] },
+      { key: ASSET_KEYS.POLICE, spec: CAR_SPECS[3] },
+      { key: ASSET_KEYS.RACE_FUTURE, spec: CAR_SPECS[1] },
     ];
-    this.modelKey = vehicleKeys[modelKeyIndex % vehicleKeys.length];
+    const chosen = modelToSpec[modelKeyIndex % modelToSpec.length];
+    this.modelKey = chosen.key;
+    this.spec = chosen.spec;
 
     this.maxSpeed = Math.min(lane.speedLimit * 0.8, 14 + Math.random() * 6); // 14-20 m/s (~50-70 km/h)
     this.targetSpeed = this.maxSpeed;
@@ -63,7 +79,7 @@ export class TrafficVehicle {
       // Procedural fallback car box
       const bodyGeo = new THREE.BoxGeometry(2.1, 1.2, 4.4);
       const bodyMat = new THREE.MeshStandardMaterial({
-        color: modelKeyIndex % 2 === 0 ? 0x2563eb : 0xd97706,
+        color: this.spec.color,
         roughness: 0.3,
         metalness: 0.7,
       });
@@ -74,7 +90,16 @@ export class TrafficVehicle {
       this.group.add(carMesh);
     }
 
-    // 2. Headlights & Taillights
+    // 2. Place a visible City Driver inside the car
+    const palette = DRIVER_PALETTES[modelKeyIndex % DRIVER_PALETTES.length];
+    this.driverAvatar = new VoxelAvatar(palette);
+    this.driverAvatar.setSittingPose(true);
+    this.driverAvatar.group.scale.setScalar(0.88);
+    this.driverAvatar.group.position.set(-0.22, 0.32, 0.05);
+    this.driverAvatar.group.rotation.set(0, 0, 0);
+    this.group.add(this.driverAvatar.group);
+
+    // 3. Headlights & Taillights
     const glowGeo = new THREE.BoxGeometry(0.3, 0.15, 0.05);
     const headMat = new THREE.MeshBasicMaterial({ color: 0xffffff });
     const tailMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
@@ -100,7 +125,7 @@ export class TrafficVehicle {
 
     this.scene.add(this.group);
 
-    // 3. Register Kinematic Collider in Rapier
+    // 4. Register Kinematic Collider in Rapier
     const physics = PhysicsWorld.getInstance();
     if (physics.isReady) {
       this.colliderBody = physics.createKinematicBox(
@@ -112,6 +137,17 @@ export class TrafficVehicle {
         4.6
       );
     }
+  }
+
+  /** Detaches the NPC driver from the car cabin so they can be ejected onto the street */
+  public detachDriver(): VoxelAvatar | null {
+    if (!this.driverAvatar) return null;
+    const avatar = this.driverAvatar;
+    this.group.remove(avatar.group);
+    avatar.group.scale.setScalar(1);
+    avatar.setSittingPose(false);
+    this.driverAvatar = null;
+    return avatar;
   }
 
   public getPositionAt(progress: number): THREE.Vector3 {
@@ -137,6 +173,10 @@ export class TrafficVehicle {
     allWorldLanes: WorldRoadLane[]
   ) {
     if (this.isDespawned) return;
+    if (this.isBeingHijacked) {
+      this.speed = 0;
+      return;
+    }
 
     const myPos = this.group.position;
 
@@ -144,16 +184,15 @@ export class TrafficVehicle {
     let desiredSpeed = this.maxSpeed;
     let isBraking = false;
 
-    // Check distance to player vehicle
+    // Check distance to player (both on foot when close and when driving ahead)
     const distToPlayer = myPos.distanceTo(playerPos);
     if (distToPlayer < 35) {
-      // Check if player is directly ahead of this vehicle
       const toPlayer = new THREE.Vector3().subVectors(playerPos, myPos);
       const dot = toPlayer.dot(this.currentLane.direction);
       const lateralDist = Math.abs(toPlayer.cross(this.currentLane.direction).y);
 
-      if (dot > 0 && dot < 14 && lateralDist < 3.0) {
-        // Player is directly ahead in our lane: stop or brake!
+      const stopRange = isDriving ? 14 : 9;
+      if (dot > 0 && dot < stopRange && lateralDist < 3.2) {
         desiredSpeed = 0;
         isBraking = true;
       }
@@ -168,7 +207,6 @@ export class TrafficVehicle {
       const lateralDist = Math.abs(toOther.cross(this.currentLane.direction).y);
 
       if (dot > 0 && dot < 13 && lateralDist < 2.5) {
-        // AI car ahead: match their speed or brake
         desiredSpeed = Math.min(desiredSpeed, other.speed * 0.7);
         if (dot < 7) desiredSpeed = 0;
         isBraking = true;
@@ -205,14 +243,12 @@ export class TrafficVehicle {
 
     // Lane transitions
     if (this.progress >= this.currentLane.length) {
-      // Try to find continuous lane in next chunk
       const nextLane = this.findNextLane(allWorldLanes);
       if (nextLane) {
         this.currentLane = nextLane;
         this.progress = 0;
         this.orientAlongLane();
       } else {
-        // Reached dead end / chunk unloaded: mark for recycle
         this.isDespawned = true;
         return;
       }
@@ -242,7 +278,6 @@ export class TrafficVehicle {
 
     for (const lane of allWorldLanes) {
       if (lane.id === this.currentLane.id) continue;
-      // Match starts within 1.5 meters of our lane end
       const d = lane.worldStart.distanceTo(endPoint);
       if (d < 1.5) {
         candidates.push(lane);
@@ -251,7 +286,6 @@ export class TrafficVehicle {
 
     if (candidates.length === 0) return null;
 
-    // Prefer lane going in the same direction, or turn at intersection
     const straightCandidate = candidates.find(
       (c) => c.direction.dot(this.currentLane.direction) > 0.8
     );
@@ -259,7 +293,6 @@ export class TrafficVehicle {
       return straightCandidate;
     }
 
-    // Random turn
     return candidates[Math.floor(Math.random() * candidates.length)];
   }
 
