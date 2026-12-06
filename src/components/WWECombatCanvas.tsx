@@ -2,7 +2,7 @@
 
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WWEFighter3D, CombatStatus } from '@/games/wwe/WWEFighter3D';
-import { NetSession, NetState, buildInviteLink, normaliseRoomCode } from '@/lib/netplay';
+import { NetSession, NetState, NetTransport, buildInviteLink, normaliseRoomCode } from '@/lib/netplay';
 import { mcpBridge } from '@/lib/mcpBridge';
 import { AIDifficulty } from '@/lib/types';
 import {
@@ -44,6 +44,7 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
   const [roomCode, setRoomCode] = useState('');
   const [joinInput, setJoinInput] = useState(initialJoinCode ? normaliseRoomCode(initialJoinCode) : '');
   const [netState, setNetState] = useState<NetState>('idle');
+  const [netTransport, setNetTransport] = useState<NetTransport>('webrtc');
   const [netMessage, setNetMessage] = useState('');
   const [copied, setCopied] = useState<'code' | 'link' | null>(null);
   const [opponentLeft, setOpponentLeft] = useState(false);
@@ -91,6 +92,9 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
   const handleNetState = useCallback((state: NetState, message: string) => {
     setNetState(state);
     setNetMessage(message);
+    if (sessionRef.current) {
+      setNetTransport(sessionRef.current.transport);
+    }
     if (state === 'connected' && sessionRef.current) {
       setOpponentLeft(false);
       setScreen('playing');
@@ -342,7 +346,15 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
               <div className="flex flex-col items-center gap-3 text-center">
                 <h2 className="text-xl font-black text-white">Joining room {normaliseRoomCode(joinInput) || roomCode}</h2>
                 {netState === 'error' ? (
-                  <p className="text-sm text-rose-400">{netMessage}</p>
+                  <>
+                    <p className="text-sm text-rose-400">{netMessage}</p>
+                    <button
+                      onClick={() => void joinRoom(normaliseRoomCode(joinInput) || roomCode)}
+                      className="px-4 py-1.5 rounded-xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-500/40 text-xs font-bold text-cyan-300"
+                    >
+                      Retry Connection
+                    </button>
+                  </>
                 ) : (
                   <div className="flex items-center gap-2 text-sm text-slate-300">
                     <Loader2 className="w-4 h-4 animate-spin" /> {netMessage || 'Connecting...'}
@@ -375,7 +387,9 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
               <div className="flex flex-col items-center px-2">
                 <span className="text-sm font-black text-amber-400 tracking-wider">VS</span>
                 {isOnline && (
-                  <span className="text-[9px] text-emerald-400 uppercase font-mono">online</span>
+                  <span className="text-[9px] text-emerald-400 uppercase font-mono">
+                    {netTransport === 'relay' ? 'relay' : 'p2p'}
+                  </span>
                 )}
               </div>
               <FighterBar

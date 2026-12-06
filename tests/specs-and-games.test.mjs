@@ -155,3 +155,17 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
     );
   });
 });
+
+describe('Online Netplay ICE/TURN & Relay Fallback', () => {
+  it('configures redundant STUN + TCP/TLS 443 TURN servers for deployed NAT traversal', async () => {
+    const { buildIceServers, buildPeerOptions } = await import('../src/lib/netplay.ts');
+    const servers = buildIceServers();
+    const urls = servers.flatMap((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]));
+    assert.ok(urls.some((u) => u.startsWith('stun:')), 'Must include STUN servers');
+    assert.ok(urls.some((u) => u.startsWith('turn:') || u.startsWith('turns:')), 'Must include TURN relay servers');
+    const opts = buildPeerOptions();
+    assert.equal(opts.secure, true);
+    assert.equal(opts.port, 443);
+    assert.ok(opts.config.iceServers.length >= 4);
+  });
+});
