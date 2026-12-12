@@ -83,6 +83,11 @@ export const McpConsoleClient: React.FC = () => {
   }, []);
 
   useEffect(() => {
+    try {
+      localStorage.setItem('iraya_mcp_enabled', '1');
+    } catch {
+      /* ignore */
+    }
     fetchState();
     if (!autoPoll) return;
     const id = setInterval(() => {

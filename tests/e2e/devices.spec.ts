@@ -32,7 +32,8 @@ test.describe('Multi-Device Interactive Gameplay (Desktop, Laptop, Tablet, Mobil
       const joystick = page.getByTestId('virtual-joystick');
       await expect(joystick).toBeVisible();
 
-      const driveBtn = page.getByRole('button', { name: /Drive (Car|Apex|Volt|Titan|Interceptor)/i }).first();
+      // Verify touch Drive button (on mobile/tablet) or Car button enters driving mode cleanly
+      const driveBtn = page.getByRole('button', { name: /Drive (Car|Apex|Volt|Titan|Interceptor|Crimson|Venom|Phantom)/i }).first();
       await expect(driveBtn).toBeVisible();
       await driveBtn.click();
 
@@ -65,7 +66,7 @@ test.describe('Multi-Device Interactive Gameplay (Desktop, Laptop, Tablet, Mobil
       expect(autoKmh, 'Autodrive should keep the car moving (> 5 km/h)').toBeGreaterThan(5);
     } else {
       // Desktop / Laptop: enter car with [F], drive with [W]+[D], verify real speed & coordinates change
-      const driveBtn = page.getByRole('button', { name: /Drive (Car|Apex|Volt|Titan|Interceptor)/i }).first();
+      const driveBtn = page.getByRole('button', { name: /Drive (Car|Apex|Volt|Titan|Interceptor|Crimson|Venom|Phantom)/i }).first();
       await expect(driveBtn).toBeEnabled();
       await driveBtn.click();
 
@@ -177,7 +178,12 @@ test.describe('Multi-Device Interactive Gameplay (Desktop, Laptop, Tablet, Mobil
 
     // 6. Exit back to 3D City cleanly (verifies z-index & cleanup on all devices)
     await page.getByRole('button', { name: /Exit to 3D City/i }).click();
-    await expect(page.getByText('Scenic Highway')).toBeVisible();
+    await expect(page.locator('canvas').first()).toBeVisible();
+    if (isTouchDevice) {
+      await expect(page.getByTestId('virtual-joystick')).toBeVisible();
+    } else {
+      await expect(page.getByText('Scenic Highway')).toBeVisible();
+    }
 
     expect(pageErrors).toEqual([]);
   });

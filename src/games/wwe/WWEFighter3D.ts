@@ -30,11 +30,11 @@ const MIN_GAP = 1.05; // fighters can't walk through each other
 const MOVE_SPEED = 3.3;
 const FLOOR_Y = 0.8;
 
-const REACH: Record<string, number> = { jab: 2.3, cross: 2.5, kick: 2.9 };
-const DAMAGE: Record<string, number> = { jab: 6, cross: 10, kick: 14 };
-const ENERGY_GAIN: Record<string, number> = { jab: 11, cross: 15, kick: 22 };
-const KNOCKBACK: Record<string, number> = { jab: 0.45, cross: 0.95, kick: 1.4 };
-const ATTACK_CLIPS = new Set(['jab', 'cross', 'kick']);
+const REACH: Record<string, number> = { jab: 2.3, cross: 2.5, uppercut: 2.6, kick: 2.9 };
+const DAMAGE: Record<string, number> = { jab: 6, cross: 10, uppercut: 14, kick: 14 };
+const ENERGY_GAIN: Record<string, number> = { jab: 11, cross: 15, uppercut: 20, kick: 22 };
+const KNOCKBACK: Record<string, number> = { jab: 0.45, cross: 0.95, uppercut: 1.5, kick: 1.4 };
+const ATTACK_CLIPS = new Set(['jab', 'cross', 'uppercut', 'kick']);
 
 const AI_PROFILE: Record<AIDifficulty, { react: number; aggression: number; guard: number; speed: number }> = {
   easy: { react: 1.1, aggression: 0.35, guard: 0.12, speed: 0.7 },
@@ -54,6 +54,7 @@ export class Fighter {
   public knock = new THREE.Vector3();
   public lastJabAt = -99;
   public lastWasJab = false;
+  public comboStep = 0;
   public attackSeq = 0;
   public animFwd = 0;
   public animSide = 0;
@@ -310,6 +311,7 @@ export class WWEFighter3D extends BaseGameEngine {
     this.phase = 'countdown';
     this.countdownT = 3.0;
     this.lastCountdownShown = -1;
+    this.fighters.forEach((f) => f.avatar.play('taunt', 1.1));
     this.notifyStatus();
   }
 
@@ -503,7 +505,7 @@ export class WWEFighter3D extends BaseGameEngine {
     this.net?.send({ t: 'clip', id: f.id, n: name, s: speed });
     if (name === 'kick') {
       soundEngine.playTehelkaKick();
-    } else if (name === 'jab' || name === 'cross') {
+    } else if (name === 'jab' || name === 'cross' || name === 'uppercut') {
       soundEngine.playPunchWhoosh();
     }
   }
@@ -528,21 +530,36 @@ export class WWEFighter3D extends BaseGameEngine {
       return true;
     }
 
-    let clip: 'jab' | 'cross' | 'kick';
+    let clip: 'jab' | 'cross' | 'uppercut' | 'kick';
     if (kind === 'kick') {
       clip = 'kick';
       f.lastWasJab = false;
+      f.comboStep = 0;
+    } else if (f.comboStep === 2 && this.elapsed - f.lastJabAt < 1.0) {
+      clip = 'uppercut';
+      f.lastWasJab = false;
+      f.comboStep = 0;
     } else if (f.lastWasJab && this.elapsed - f.lastJabAt < 1.0) {
       clip = 'cross';
       f.lastWasJab = false;
+      f.comboStep = 2;
+      f.lastJabAt = this.elapsed;
     } else {
       clip = 'jab';
       f.lastWasJab = true;
+      f.comboStep = 1;
       f.lastJabAt = this.elapsed;
     }
 
     f.attackSeq++;
-    f.action = clip === 'jab' ? 'Jab!' : clip === 'cross' ? 'Power Cross!' : 'Roundhouse Kick!';
+    f.action =
+      clip === 'jab'
+        ? 'Jab!'
+        : clip === 'cross'
+        ? 'Power Cross!'
+        : clip === 'uppercut'
+        ? 'Sky Uppercut!'
+        : 'Roundhouse Kick!';
     this.playClip(f, clip);
     const impact = COMBAT_CLIP_INFO[clip].impact;
     const seq = f.attackSeq;
@@ -555,7 +572,7 @@ export class WWEFighter3D extends BaseGameEngine {
     return true;
   }
 
-  private resolveStrike(att: Fighter, clip: 'jab' | 'cross' | 'kick') {
+  private resolveStrike(att: Fighter, clip: 'jab' | 'cross' | 'uppercut' | 'kick') {
     if (this.phase !== 'fight') return;
     const def = this.other(att);
     if (def.avatar.isDown || def.health <= 0) return;
@@ -768,7 +785,7 @@ export class WWEFighter3D extends BaseGameEngine {
       const f = this.fighters[(Number(m.id) || 1) - 1];
       f.avatar.play(String(m.n), Number(m.s) || 1);
       if (m.n === 'kick') soundEngine.playTehelkaKick();
-      else if (m.n === 'jab' || m.n === 'cross') soundEngine.playPunchWhoosh();
+      else if (m.n === 'jab' || m.n === 'cross' || m.n === 'uppercut') soundEngine.playPunchWhoosh();
     } else if (t === 'fx') {
       this.spawnFx(m.k as 'hit' | 'heavy' | 'block' | 'slam', new THREE.Vector3(Number(m.x), Number(m.y), Number(m.z)), true);
     } else if (t === 'reset') {

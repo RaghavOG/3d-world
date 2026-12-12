@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { isNearRing } from './RingRoad';
 import { AssetLoader } from './AssetLoader';
 import { CollisionSystem } from './physics/CollisionSystem';
 
@@ -27,9 +28,9 @@ export class CityGenerator {
 
     this.lotPadGeo = new THREE.BoxGeometry(20.0, 0.12, 20.0);
     this.curbGeo = new THREE.BoxGeometry(20.4, 0.14, 20.4);
-    this.backWallGeo = new THREE.BoxGeometry(20.0, 1.1, 0.35);
-    this.sideWallGeo = new THREE.BoxGeometry(0.35, 1.1, 20.0);
-    this.frontWingWallGeo = new THREE.BoxGeometry(6.0, 1.1, 0.35);
+    this.backWallGeo = new THREE.BoxGeometry(20.0, 1.45, 0.6);
+    this.sideWallGeo = new THREE.BoxGeometry(0.6, 1.45, 20.0);
+    this.frontWingWallGeo = new THREE.BoxGeometry(6.0, 1.45, 0.6);
     this.pillarGeo = new THREE.BoxGeometry(0.6, 1.4, 0.6);
     this.beaconGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
 
@@ -122,6 +123,8 @@ export class CityGenerator {
 
     // Place each building model and register static collision box
     slots.forEach((slot, slotIdx) => {
+      // keep the Grand Ring Boulevard clear
+      if (isNearRing(chunkCenterX + slot.x, chunkCenterZ + slot.z)) return;
       const slotSeed = seed + slotIdx * 13;
       const glbBuilding = this.assetLoader.getRandomBuilding(slotSeed);
       const heightVar = Math.abs((slotSeed >> 3) % 7);
@@ -221,14 +224,14 @@ export class CityGenerator {
         );
       };
 
-      // 3 Outer Walls
-      registerWall(0, -9.825, 20.0, 1.1, 0.35); // Back
-      registerWall(-9.825, 0, 0.35, 1.1, 20.0); // Left
-      registerWall(9.825, 0, 0.35, 1.1, 20.0);  // Right
+      // 3 Outer Walls (thickened 0.65m colliders to eliminate fast-car tunneling)
+      registerWall(0, -9.825, 20.0, 1.5, 0.65); // Back
+      registerWall(-9.825, 0, 0.65, 1.5, 20.0); // Left
+      registerWall(9.825, 0, 0.65, 1.5, 20.0);  // Right
 
       // 2 Front Wing Walls
-      registerWall(-7.0, 9.825, 6.0, 1.1, 0.35);
-      registerWall(7.0, 9.825, 6.0, 1.1, 0.35);
+      registerWall(-7.0, 9.825, 6.0, 1.5, 0.65);
+      registerWall(7.0, 9.825, 6.0, 1.5, 0.65);
 
       // 2 Gate Pillars
       registerWall(-4.0, 9.825, 0.6, 1.4, 0.6);
@@ -282,15 +285,15 @@ export class CityGenerator {
       group.add(rooftopTrim);
 
       // Register static box collider in Rapier physics world (absolute coordinates)
-      // (offset rotated into world space exactly like the walls above)
+      // Pad bounds slightly (+0.8m) so eaves/bay windows never allow avatar or camera entry
       this.collisionSystem.registerChunkBuilding(
         chunkKey,
         chunkCenterX + slot.x + (colOffX * cos + colOffZ * sin),
         0,
         chunkCenterZ + slot.z + (-colOffX * sin + colOffZ * cos),
-        colW,
-        colH,
-        colD,
+        Math.max(14.0, colW + 0.8),
+        Math.max(15.0, colH),
+        Math.max(14.0, colD + 0.8),
         slot.rotY
       );
     });

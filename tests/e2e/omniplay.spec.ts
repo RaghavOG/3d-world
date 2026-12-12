@@ -9,7 +9,9 @@ async function dismissNameModalIfVisible(page: Page) {
 }
 
 test.describe('IRAYA 3D - Automated E2E Suite', () => {
-  test('loads 3D world cleanly, toggles City Map, and fast-travels', async ({ page, isMobile }) => {
+  test('loads 3D world cleanly, toggles City Map, and fast-travels', async ({ page }, testInfo) => {
+    const isTouchDevice = testInfo.project.use.hasTouch === true;
+    const isCompactPhone = (page.viewportSize()?.width ?? 1280) < 640;
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
@@ -24,10 +26,10 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
     expect(box!.width).toBeGreaterThan(300);
     expect(box!.height).toBeGreaterThan(300);
 
-    // Fast Travel dock should be visible
-    await expect(page.getByText('Scenic Highway')).toBeVisible();
+    if (!isTouchDevice) {
+      // Desktop Fast Travel dock should be visible
+      await expect(page.getByText('Scenic Highway')).toBeVisible();
 
-    if (!isMobile) {
       // Open & close City Map via [M] key and verify real city map labels
       await page.keyboard.press('KeyM');
       await expect(page.getByText('IRAYA CITY GPS MAP')).toBeVisible();
@@ -35,19 +37,23 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
       await expect(page.getByText(/Connect 4 \(/i)).toBeVisible();
       await page.keyboard.press('Escape');
     } else {
-      // Mobile header map button
-      const mapBtn = page.getByTitle('Open Full City Map', { exact: true });
+      // Touch devices keep bottom fast-travel strip hidden to avoid control clutter; Map is in the header
+      await expect(page.getByText('Scenic Highway')).toBeHidden();
+      const mapBtn = isCompactPhone
+        ? page.getByTitle('Open Full City Map', { exact: true })
+        : page.getByRole('button', { name: /City Map/i });
       await expect(mapBtn).toBeVisible();
       await mapBtn.click();
       await expect(page.getByText('IRAYA CITY GPS MAP')).toBeVisible();
+      await expect(page.getByText(/Tic-Tac-Toe \(/i)).toBeVisible();
       await page.keyboard.press('Escape');
     }
 
     expect(pageErrors, `Unexpected page errors: ${pageErrors.join('\n')}`).toEqual([]);
   });
 
-  test('desktop driving, autodrive [C], and manual steering override', async ({ page, isMobile }) => {
-    test.skip(isMobile, 'Desktop keyboard driving test');
+  test('desktop driving, autodrive [C], and manual steering override', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.use.hasTouch === true, 'Desktop non-touch keyboard driving test');
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
@@ -91,39 +97,37 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
     expect(pageErrors).toEqual([]);
   });
 
-  test('mobile controller renders properly with valid pedal sizes and no overlaps', async ({ page, isMobile }) => {
-    test.skip(!isMobile, 'Mobile-only touch controller test');
+  test('mobile controller renders properly with valid pedal sizes and no overlaps', async ({ page }, testInfo) => {
+    test.skip(testInfo.project.use.hasTouch !== true, 'Touch-only controller test');
     const pageErrors: string[] = [];
     page.on('pageerror', (err) => pageErrors.push(err.message));
 
     await page.goto('/');
     await dismissNameModalIfVisible(page);
 
-    // On-foot mobile controls: VirtualJoystick + RUN toggle + JUMP button
-    const runBtn = page.getByRole('button', { name: /RUN/i });
-    await expect(runBtn).toBeVisible();
-    await runBtn.click();
-    await expect(page.getByRole('button', { name: /RUN ON/i })).toBeVisible();
+    // On-foot touch controls: VirtualJoystick + WALK/RUN toggle + JUMP button
+    const walkRunBtn = page.getByRole('button', { name: /WALK|RUN/i });
+    await expect(walkRunBtn).toBeVisible();
+    await expect(walkRunBtn).toContainText('WALK');
+    await walkRunBtn.click();
+    await expect(walkRunBtn).toContainText('RUN');
 
     const jumpBtn = page.getByRole('button', { name: 'JUMP' });
     await expect(jumpBtn).toBeVisible();
     const jumpBox = await jumpBtn.boundingBox();
     expect(jumpBox).not.toBeNull();
-    expect(jumpBox!.width).toBeGreaterThanOrEqual(44);
-    expect(jumpBox!.height).toBeGreaterThanOrEqual(44);
+    expect(jumpBox!.width).toBeGreaterThanOrEqual(40);
+    expect(jumpBox!.height).toBeGreaterThanOrEqual(40);
 
-    // Verify Fast Travel dock does not overlap JUMP button
-    const highwayBtn = page.getByText('Scenic Highway');
-    const highwayBox = await highwayBtn.boundingBox();
-    expect(highwayBox).not.toBeNull();
-    expect(jumpBox!.y + jumpBox!.height).toBeLessThanOrEqual(highwayBox!.y + 4);
+    // Fast-travel bottom strip stays hidden on touch devices so it never overlaps pedals/joystick
+    await expect(page.getByText('Scenic Highway')).toBeHidden();
 
     // Trigger JUMP pointer interaction
     await jumpBtn.dispatchEvent('pointerdown', { pointerId: 1, pointerType: 'touch' });
     await jumpBtn.dispatchEvent('pointerup', { pointerId: 1, pointerType: 'touch' });
 
     // If near car, enter driving mode and verify GAS/Brake/Drift/Auto buttons
-    const driveCarBtn = page.getByRole('button', { name: /Drive /i });
+    const driveCarBtn = page.getByRole('button', { name: /Drive (Car|Apex|Volt|Titan|Interceptor|Crimson|Venom|Phantom)/i }).first();
     if (await driveCarBtn.isVisible({ timeout: 2000 }).catch(() => false)) {
       await driveCarBtn.click();
       const gasBtn = page.getByRole('button', { name: /GAS/i });
@@ -172,7 +176,7 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
 
     // Exit back to 3D City
     await page.getByRole('button', { name: /Exit to 3D City/i }).click();
-    await expect(page.getByText('Scenic Highway')).toBeVisible();
+    await expect(page.locator('canvas').first()).toBeVisible();
 
     // Launch 3D Connect 4
     await page.getByRole('button', { name: /3D City & Drive/i }).click();

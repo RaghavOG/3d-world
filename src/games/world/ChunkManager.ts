@@ -1,4 +1,54 @@
 import * as THREE from 'three';
+import { isNearRing } from './RingRoad';
+import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
+
+/**
+ * Collapses every plain mesh in a road group into one mesh per material.
+ * A road chunk is built from hundreds of tiny planes (dashes, crosswalk bars, curbs);
+ * merging turns ~200+ draw calls per chunk into a handful. Geometries are baked into
+ * the group space, and the merged result is marked as owned so it is disposed on unload.
+ */
+function mergeStaticMeshes(root: THREE.Group) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const buckets = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; meshes: THREE.Mesh[]; receive: boolean }>();
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    // direct children only: nested groups (traffic lights) swap materials at runtime
+    if (!m.isMesh || m.parent !== root || Array.isArray(m.material) || m.children.length > 0) return;
+    const g = m.geometry;
+    if (!g.index && !g.attributes.position) return;
+    const key = m.material as THREE.Material;
+    if (!buckets.has(key)) buckets.set(key, { geos: [], meshes: [], receive: false });
+    const b = buckets.get(key)!;
+    const baked = (g.index ? g.toNonIndexed() : g.clone());
+    baked.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
+    for (const name of Object.keys(baked.attributes)) {
+      if (name !== 'position' && name !== 'normal' && name !== 'uv') baked.deleteAttribute(name);
+    }
+    b.geos.push(baked);
+    b.meshes.push(m);
+    b.receive = b.receive || m.receiveShadow;
+  });
+  for (const [mat, b] of buckets) {
+    if (b.meshes.length < 2) { b.geos.forEach((g) => g.dispose()); continue; }
+    const merged = mergeGeometries(b.geos, false);
+    b.geos.forEach((g) => g.dispose());
+    if (!merged) continue;
+    for (const m of b.meshes) { m.parent?.remove(m); m.geometry.dispose(); }
+    const mesh = new THREE.Mesh(merged, mat);
+    mesh.receiveShadow = b.receive;
+    mesh.userData.ownedGeometry = true;
+    root.add(mesh);
+  }
+}
+
+function disposeOwned(root: THREE.Object3D) {
+  root.traverse((o) => {
+    const m = o as THREE.Mesh;
+    if (m.isMesh && m.userData.ownedGeometry) m.geometry.dispose();
+  });
+}
 import { RoadGenerator, RoadLane, RoadIntersection } from './RoadGenerator';
 import { CityGenerator } from './CityGenerator';
 import { EnvironmentSpawner } from './EnvironmentSpawner';
@@ -16,6 +66,8 @@ export interface RoadChunk2D {
 }
 
 export class ChunkManager {
+  /** Bumped whenever a chunk is added or removed, so lane lists can be cached. */
+  public version = 0;
   private scene: THREE.Scene;
   private roadGenerator: RoadGenerator;
   private cityGenerator: CityGenerator;
@@ -112,7 +164,9 @@ export class ChunkManager {
       ) {
         this.collisionSystem.unregisterChunkColliders(key);
         this.scene.remove(chunk.group);
+        disposeOwned(chunk.group); // free merged road buffers (they were leaking GPU memory)
         this.activeChunks.delete(key);
+        this.version++;
         this.queuedSet.delete(key);
       }
     }
@@ -145,6 +199,7 @@ export class ChunkManager {
         const chunk = this.createChunk(cx, cz);
         this.scene.add(chunk.group);
         this.activeChunks.set(key, chunk);
+        this.version++;
       }
     }
   }
@@ -167,6 +222,7 @@ export class ChunkManager {
 
     // 2. Road Network & Markings via RoadGenerator
     const roadData = this.roadGenerator.generateRoadsForChunk(cx, cz, this.chunkSize);
+    mergeStaticMeshes(roadData.group);
     group.add(roadData.group);
 
     // 3. Buildings & Static Colliders via CityGenerator
@@ -190,6 +246,11 @@ export class ChunkManager {
       centerZ,
       seed
     );
+    // Props that landed on the Grand Ring Boulevard are dropped (their colliders were skipped too)
+    for (const child of [...group.children]) {
+      if (child === baseGround || child === roadData.group) continue;
+      if (isNearRing(centerX + child.position.x, centerZ + child.position.z, 2)) group.remove(child);
+    }
 
     return {
       group,

@@ -34,7 +34,21 @@ class McpBrowserBridge {
     if (typeof window === 'undefined' || this.timer !== null) return;
     (window as unknown as { __irayaAgent?: McpBrowserBridge }).__irayaAgent = this;
 
-    // Low-overhead polling (2s when idle, 150ms when an MCP agent is connected)
+    // On deployed domains (e.g. Vercel), avoid background /api/mcp-bridge polling spam unless explicitly enabled
+    const isLocal =
+      window.location.hostname === 'localhost' || window.location.hostname === '127.0.0.1';
+    const hasOptIn =
+      window.location.search.includes('mcp=1') ||
+      (() => {
+        try {
+          return localStorage.getItem('iraya_mcp_enabled') === '1';
+        } catch {
+          return false;
+        }
+      })();
+    if (!isLocal && !hasOptIn) return;
+
+    // Low-overhead polling (4s when idle, 250ms when an MCP agent is actively connected)
     const tick = async () => {
       try {
         const res = await fetch('/api/mcp-bridge?role=browser', { cache: 'no-store' });
@@ -72,7 +86,7 @@ class McpBrowserBridge {
       } catch {
         // Ignore transient offline/dev reloads
       } finally {
-        const delay = this.isAgentActive ? 150 : 2000;
+        const delay = this.isAgentActive ? 250 : 4000;
         this.timer = window.setTimeout(tick, delay);
       }
     };

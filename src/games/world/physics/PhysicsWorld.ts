@@ -100,4 +100,49 @@ export class PhysicsWorld {
       this.world.removeRigidBody(body);
     }
   }
+
+  /**
+   * Casts a ray against static world geometry (buildings, walls, ground) only.
+   * Returns the distance along `dir` before impact, clamped to `maxDist`.
+   */
+  public castStaticRayDistance(
+    ox: number,
+    oy: number,
+    oz: number,
+    dx: number,
+    dy: number,
+    dz: number,
+    maxDist: number
+  ): number {
+    if (!this.isReady || !this.world) return maxDist;
+    const flags =
+      this.RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC |
+      this.RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC |
+      this.RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
+    const ray = new this.RAPIER.Ray({ x: ox, y: oy, z: oz }, { x: dx, y: dy, z: dz });
+    const hit = this.world.castRay(ray, maxDist, true, flags);
+    if (hit && hit.timeOfImpact > 0.15 && hit.timeOfImpact < maxDist) {
+      return hit.timeOfImpact;
+    }
+    return maxDist;
+  }
+
+  /**
+   * Returns true if a sphere at foot-to-chest height is free of static building/wall geometry.
+   */
+  public isSpaceClearForPlayer(x: number, y: number, z: number, radius: number = 0.55): boolean {
+    if (!this.isReady || !this.world) return true;
+    const flags =
+      this.RAPIER.QueryFilterFlags.EXCLUDE_KINEMATIC |
+      this.RAPIER.QueryFilterFlags.EXCLUDE_DYNAMIC |
+      this.RAPIER.QueryFilterFlags.EXCLUDE_SENSORS;
+    const shape = new this.RAPIER.Ball(radius);
+    const hit = this.world.intersectionWithShape(
+      { x, y: y + 0.95, z },
+      { x: 0, y: 0, z: 0, w: 1 },
+      shape,
+      flags
+    );
+    return hit === null;
+  }
 }

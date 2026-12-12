@@ -26,10 +26,16 @@ export class VoxelVehicle {
   private smokeGeo: THREE.SphereGeometry;
   private smokeMat: THREE.MeshBasicMaterial;
 
-  // High-Speed Racing Cruising Tracers (Speed streaks behind car at high speed)
+  // High-Speed Racing Cruising Tracers & Nitro Exhaust Flames + Underglow
   private tracerLeft!: THREE.Mesh;
   private tracerRight!: THREE.Mesh;
   private tracerMat!: THREE.MeshBasicMaterial;
+  private underglowMesh!: THREE.Mesh;
+  private underglowMat!: THREE.MeshBasicMaterial;
+  private nitroFlames: THREE.Mesh[] = [];
+  private policeRedMat: THREE.MeshBasicMaterial | null = null;
+  private policeBlueMat: THREE.MeshBasicMaterial | null = null;
+  private lightbarTimer = 0;
 
   // Physics tuning
   public speed = 0;
@@ -77,6 +83,38 @@ export class VoxelVehicle {
     this.tracerRight.position.set(0.85, 0.45, -2.6);
 
     this.group.add(this.tracerLeft, this.tracerRight);
+
+    // Subtle ground neon underglow halo (MeshBasicMaterial: zero lighting cost!)
+    this.underglowMat = new THREE.MeshBasicMaterial({
+      color,
+      transparent: true,
+      opacity: 0.26,
+      depthWrite: false,
+      side: THREE.DoubleSide,
+    });
+    this.underglowMesh = new THREE.Mesh(new THREE.RingGeometry(1.15, 1.95, 24), this.underglowMat);
+    this.underglowMesh.rotation.x = -Math.PI / 2;
+    this.underglowMesh.scale.set(1.0, 1.7, 1.0);
+    this.underglowMesh.position.set(0, 0.035, 0);
+    this.group.add(this.underglowMesh);
+
+    // Twin Nitro Exhaust Jet Cones (visible during Shift boost)
+    const flameGeo = new THREE.ConeGeometry(0.14, 0.85, 8);
+    flameGeo.rotateX(-Math.PI / 2);
+    const flameMat = new THREE.MeshBasicMaterial({
+      color: 0x38bdf8,
+      transparent: true,
+      opacity: 0.85,
+      depthWrite: false,
+    });
+    const leftFlame = new THREE.Mesh(flameGeo, flameMat);
+    leftFlame.position.set(-0.52, 0.36, -2.55);
+    leftFlame.visible = false;
+    const rightFlame = new THREE.Mesh(flameGeo, flameMat);
+    rightFlame.position.set(0.52, 0.36, -2.55);
+    rightFlame.visible = false;
+    this.nitroFlames.push(leftFlame, rightFlame);
+    this.group.add(leftFlame, rightFlame);
 
     // Driver-side swinging door panel (hinged at front pillar, revealed during hijack/entry)
     this.doorPivot = new THREE.Group();
@@ -251,6 +289,49 @@ export class VoxelVehicle {
   }
 
   /**
+   * Mounts a flashing red/blue pursuit roof lightbar (used on Interceptor patrol unit)
+   */
+  public attachPoliceLightbar() {
+    if (this.policeRedMat) return;
+    const bar = new THREE.Group();
+    bar.position.set(0, 1.56, -0.15);
+    const housing = new THREE.Mesh(
+      new THREE.BoxGeometry(1.15, 0.1, 0.28),
+      new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.4, metalness: 0.8 })
+    );
+    this.policeRedMat = new THREE.MeshBasicMaterial({ color: 0xef4444 });
+    this.policeBlueMat = new THREE.MeshBasicMaterial({ color: 0x38bdf8 });
+    const leftPod = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 0.26), this.policeRedMat);
+    leftPod.position.x = -0.32;
+    const rightPod = new THREE.Mesh(new THREE.BoxGeometry(0.45, 0.14, 0.26), this.policeBlueMat);
+    rightPod.position.x = 0.32;
+    bar.add(housing, leftPod, rightPod);
+    this.group.add(bar);
+  }
+
+  /**
+   * Updates nitro jet flames, neon underglow pulse, and police siren lightbars
+   */
+  public updateVisualEffects(delta: number, isBoosting: boolean) {
+    for (const flame of this.nitroFlames) {
+      flame.visible = isBoosting;
+      if (isBoosting) {
+        const flicker = 0.85 + Math.random() * 0.55;
+        flame.scale.set(1, 1, flicker);
+      }
+    }
+    const targetGlow = isBoosting ? 0.58 : Math.abs(this.speed) > 10 ? 0.36 : 0.22;
+    this.underglowMat.opacity += (targetGlow - this.underglowMat.opacity) * Math.min(1, delta * 8);
+
+    if (this.policeRedMat && this.policeBlueMat) {
+      this.lightbarTimer += delta * 9.0;
+      const flip = Math.sin(this.lightbarTimer) > 0;
+      this.policeRedMat.color.setHex(flip ? 0xff1e42 : 0x450a0a);
+      this.policeBlueMat.color.setHex(flip ? 0x0c2444 : 0x00f0ff);
+    }
+  }
+
+  /**
    * Mount authentic slowroads Roadster chassis & 4 alloy wheels
    */
   public setRoadsterModel(body: THREE.Group, wheelModel: THREE.Group) {
@@ -372,6 +453,18 @@ export class VoxelVehicle {
     }
 
     this.group.add(this.customModel);
+  }
+
+  /** Applies an optional metallic tint to primary paint panels on shared GLB models */
+  public applyAccentTint(tintColor: number) {
+    if (!this.customModel) return;
+    this.customModel.traverse((child) => {
+      const m = child as THREE.Mesh;
+      if (!m.isMesh || !m.material) return;
+      const mat = (m.material as THREE.MeshStandardMaterial).clone();
+      if (mat.color) mat.color.lerp(new THREE.Color(tintColor), 0.45);
+      m.material = mat;
+    });
   }
 
   /**

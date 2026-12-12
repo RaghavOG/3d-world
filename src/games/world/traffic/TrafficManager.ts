@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { ChunkManager } from '../ChunkManager';
 import { TrafficVehicle, WorldRoadLane } from './TrafficVehicle';
+import { getRingLanes } from '../RingRoad';
 
 export class TrafficManager {
   private scene: THREE.Scene;
@@ -18,7 +19,12 @@ export class TrafficManager {
   /**
    * Translates chunk-relative road lanes into global world coordinates
    */
+  private laneCache: WorldRoadLane[] = [];
+  private laneCacheVersion = -1;
+
+  /** World-space lanes of all active chunks; rebuilt only when the chunk set changes (was every frame, twice). */
   public extractWorldLanes(): WorldRoadLane[] {
+    if (this.laneCacheVersion === this.chunkManager.version) return this.laneCache;
     const worldLanes: WorldRoadLane[] = [];
 
     for (const chunk of this.chunkManager.activeChunks.values()) {
@@ -41,7 +47,9 @@ export class TrafficManager {
       }
     }
 
-    return worldLanes;
+    this.laneCache = [...worldLanes, ...getRingLanes()];
+    this.laneCacheVersion = this.chunkManager.version;
+    return this.laneCache;
   }
 
   public update(

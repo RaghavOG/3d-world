@@ -12,7 +12,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
   const baseRef = useRef<HTMLDivElement>(null);
   const pointerIdRef = useRef<number | null>(null);
 
-  const maxRadius = 38; // Max pixels joystick knob can travel
+  let maxRadius = 28; // recomputed from the real base size so the knob stays inside the ring
 
   const handlePointerDown = (e: React.PointerEvent) => {
     e.preventDefault();
@@ -54,6 +54,8 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
     const centerX = rect.left + rect.width / 2;
     const centerY = rect.top + rect.height / 2;
 
+    // knob radius ~ 21% of base width: keep the whole knob inside the base circle
+    maxRadius = Math.max(16, rect.width / 2 - rect.width * 0.21 - 2);
     const dx = clientX - centerX;
     const dy = clientY - centerY;
     const dist = Math.hypot(dx, dy);
@@ -88,7 +90,7 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
         style={{
           transform: `translate(${knobPos.x}px, ${knobPos.y}px)`,
         }}
-        className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full shadow-lg pointer-events-none flex items-center justify-center ${
+        className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full shadow-lg will-change-transform pointer-events-none flex items-center justify-center ${
           active
             ? 'bg-gradient-to-tr from-cyan-400 to-emerald-400 scale-105 shadow-cyan-500/50'
             : 'bg-white/30 transition-transform duration-100'

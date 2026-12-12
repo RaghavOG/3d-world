@@ -8,7 +8,7 @@ export class PlayerPhysics {
   public collider!: RAPIER.Collider;
 
   public isGrounded = true;
-  private jumpVelocity = 9.0;
+  private jumpVelocity = 6.8;
 
   constructor(initialPosition: THREE.Vector3) {
     this.physics = PhysicsWorld.getInstance();
@@ -21,7 +21,8 @@ export class PlayerPhysics {
     // 1. Dynamic Rigid Body with all 3 rotations locked (upright human avatar)
     const bodyDesc = this.physics.RAPIER.RigidBodyDesc.dynamic()
       .setTranslation(pos.x, pos.y + 0.9, pos.z)
-      .setLinearDamping(0.2);
+      .setLinearDamping(0.2)
+      .setCcdEnabled(true);
 
     bodyDesc.lockRotations();
 

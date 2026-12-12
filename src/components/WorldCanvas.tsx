@@ -40,6 +40,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
   const [driftInfo, setDriftInfo] = useState({ isDrifting: false, points: 0, multiplier: 1.0 });
   const [isAutodrive, setIsAutodrive] = useState(false);
   const [isMobileSprint, setIsMobileSprint] = useState(false);
+  const [isPortrait, setIsPortrait] = useState(false);
+  const [dismissPortraitWarn, setDismissPortraitWarn] = useState(false);
+  const [hintToast, setHintToast] = useState<string | null>(null);
   const [stations, setStations] = useState<StationData[]>([]);
   const [trafficPositions, setTrafficPositions] = useState<MapMarkerPoint[]>([]);
   const [parkedCarPositions, setParkedCarPositions] = useState<MapMarkerPoint[]>([]);
@@ -58,8 +61,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
         window.innerWidth < 768
       );
     };
+    const checkOrientation = () => setIsPortrait(window.innerHeight > window.innerWidth);
     checkMobile();
+    checkOrientation();
     window.addEventListener('resize', checkMobile);
+    window.addEventListener('resize', checkOrientation);
 
     if (!containerRef.current) return;
     const world = new LoungeWorld();
@@ -83,6 +89,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
     };
     world.onWorldReady = () => {
       setTimeout(() => setIsWorldLoading(false), 350);
+    };
+    let hintTimer: number | null = null;
+    world.onHintMessage = (msg) => {
+      setHintToast(msg);
+      if (hintTimer !== null) clearTimeout(hintTimer);
+      hintTimer = window.setTimeout(() => setHintToast(null), 2600);
     };
 
     world.init(containerRef.current);
@@ -160,9 +172,11 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
     window.addEventListener('keydown', handleKeyDown);
 
     return () => {
+      if (hintTimer !== null) clearTimeout(hintTimer);
       clearInterval(interval);
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', checkMobile);
+      window.removeEventListener('resize', checkOrientation);
       world.destroy();
       worldRef.current = null;
       mcpBridge.setWorld(null);
@@ -193,7 +207,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
 
   const handleHighwayTeleport = () => {
     if (worldRef.current) {
-      worldRef.current.teleportToPosition(0, 0, 160);
+      worldRef.current.teleportToPosition(47.2, 0, 145);
     }
   };
 
@@ -452,16 +466,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
       {isMobile && (
         <>
           {/* Left: Virtual Joystick for Steering & Walking */}
-          <div className="absolute bottom-20 left-3 sm:left-6 z-40 pointer-events-auto">
+          <div className="absolute bottom-3 left-3 sm:bottom-4 sm:left-6 z-40 pointer-events-auto">
             <VirtualJoystick onMove={handleJoystickMove} />
           </div>
 
-          {/* Right: Driving Pedals / Action Gamepad */}
-          <div className="absolute bottom-20 right-3 sm:right-6 z-40 pointer-events-auto">
+          {/* Right: Streamlined Driving Pedals / Action Gamepad (de-cluttered for mobile) */}
+          <div className="absolute bottom-3 right-3 sm:bottom-4 sm:right-6 z-40 pointer-events-auto">
             {isDriving ? (
-              <div className="flex flex-col items-end gap-2">
-                {/* Upper Car Action Row */}
-                <div className="flex items-center gap-1.5">
+              <div className="flex flex-col items-end gap-1.5">
+                {/* Compact Car Action Row */}
+                <div className="flex items-center gap-1">
                   <button
                     onClick={() => {
                       if (worldRef.current) {
@@ -470,33 +484,25 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                         soundEngine.playPlace(worldRef.current.isAutodrive ? 'O' : 'X');
                       }
                     }}
-                    className={`px-2.5 py-1.5 rounded-xl border text-[10px] font-black uppercase tracking-wider shadow-lg active:scale-90 transition-all ${
+                    className={`px-2 py-1 rounded-lg border text-[10px] font-black uppercase tracking-wider shadow active:scale-90 transition-all ${
                       isAutodrive
-                        ? 'bg-cyan-500 text-black border-cyan-400'
-                        : 'bg-black/70 text-slate-300 border-white/20'
+                        ? 'bg-cyan-500 text-black border-cyan-300'
+                        : 'bg-black/75 text-slate-300 border-white/20'
                     }`}
                   >
                     Auto
                   </button>
 
                   <button
-                    onClick={() => worldRef.current?.resetCarToRoad()}
-                    className="px-2.5 py-1.5 rounded-xl bg-black/70 text-amber-400 border border-amber-500/30 text-[10px] font-black uppercase tracking-wider shadow-lg active:scale-90"
-                    title="Reset car to road"
-                  >
-                    Reset
-                  </button>
-
-                  <button
                     onClick={handleToggleCar}
-                    className="px-2.5 py-1.5 rounded-xl bg-rose-500/30 text-rose-300 border border-rose-500/40 text-[10px] font-black uppercase tracking-wider shadow-lg active:scale-90"
+                    className="px-2 py-1 rounded-lg bg-rose-500/35 text-rose-200 border border-rose-500/40 text-[10px] font-black uppercase tracking-wider shadow active:scale-90"
                   >
                     Exit
                   </button>
                 </div>
 
-                {/* Pedals: Drift, Brake, Gas */}
-                <div className="flex items-end gap-2">
+                {/* Pedals: Drift, Brake, GAS */}
+                <div className="flex items-end gap-1.5">
                   <button
                     type="button"
                     onPointerDown={(e) => {
@@ -513,9 +519,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                       if (worldRef.current) worldRef.current.keys.handbrake = false;
                     }}
                     onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.handbrake = false; }}
-                    className="w-11 h-11 sm:w-12 sm:h-12 rounded-2xl bg-amber-500/20 active:bg-amber-500/40 border border-amber-500/40 flex flex-col items-center justify-center text-amber-300 font-bold text-[10px] active:scale-95 shadow-lg select-none touch-none"
+                    className="w-11 h-11 rounded-2xl bg-amber-500/25 active:bg-amber-500/45 border border-amber-500/40 flex items-center justify-center text-amber-300 font-bold text-[10px] active:scale-95 shadow-lg select-none touch-none"
                   >
-                    <span>🔥</span>
                     <span>Drift</span>
                   </button>
 
@@ -535,7 +540,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                       if (worldRef.current) worldRef.current.keys.backward = false;
                     }}
                     onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.backward = false; }}
-                    className="w-14 h-14 px-3 rounded-2xl bg-rose-600/80 active:bg-rose-500 text-white border border-rose-400/50 flex flex-col items-center justify-center font-bold text-xs active:scale-95 shadow-xl select-none touch-none"
+                    className="w-14 h-14 px-2 rounded-2xl bg-rose-600/85 active:bg-rose-500 text-white border border-rose-400/50 flex flex-col items-center justify-center font-bold text-[11px] active:scale-95 shadow-xl select-none touch-none"
                   >
                     <span>🛑</span>
                     <span>Brake</span>
@@ -557,7 +562,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                       if (worldRef.current) worldRef.current.keys.forward = false;
                     }}
                     onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.forward = false; }}
-                    className="w-16 h-16 px-3 rounded-2xl bg-gradient-to-tr from-emerald-600 to-cyan-500 active:brightness-125 text-white border-2 border-white/40 flex flex-col items-center justify-center font-black text-sm active:scale-95 shadow-2xl select-none touch-none"
+                    className="w-16 h-16 px-3 rounded-2xl bg-gradient-to-tr from-emerald-600 to-cyan-500 active:brightness-125 text-white border-2 border-white/40 flex flex-col items-center justify-center font-black text-xs active:scale-95 shadow-2xl select-none touch-none"
                   >
                     <span>⚡</span>
                     <span>GAS</span>
@@ -565,9 +570,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                 </div>
               </div>
             ) : (
-              <div className="flex flex-col items-end gap-2.5">
+              <div className="flex flex-col items-end gap-2">
                 {/* Mobile Run / Sprint Toggle + Jump */}
-                <div className="flex items-center gap-2">
+                <div className="flex items-center gap-1.5">
                   <button
                     type="button"
                     onClick={() => {
@@ -575,14 +580,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                       setIsMobileSprint(next);
                       worldRef.current?.setMobileSprint(next);
                     }}
-                    className={`w-12 h-12 sm:w-14 sm:h-14 rounded-full font-black text-[11px] flex flex-col items-center justify-center shadow-xl border active:scale-90 select-none touch-none transition-all ${
+                    className={`w-11 h-11 rounded-full font-black text-[10px] flex flex-col items-center justify-center shadow-xl border active:scale-90 select-none touch-none transition-all ${
                       isMobileSprint
                         ? 'bg-amber-400 text-black border-white shadow-amber-400/50'
                         : 'bg-slate-800/85 text-amber-300 border-amber-400/40'
                     }`}
                   >
                     <span>🏃</span>
-                    <span>{isMobileSprint ? 'RUN ON' : 'RUN'}</span>
+                    <span>{isMobileSprint ? 'RUN' : 'WALK'}</span>
                   </button>
 
                   {/* On-Foot Jump Button */}
@@ -602,17 +607,17 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                       if (worldRef.current) worldRef.current.keys.jump = false;
                     }}
                     onPointerCancel={() => { if (worldRef.current) worldRef.current.keys.jump = false; }}
-                    className="w-12 h-12 sm:w-14 sm:h-14 rounded-full bg-cyan-500/80 active:bg-cyan-400 text-black font-black text-xs flex flex-col items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none touch-none"
+                    className="w-11 h-11 rounded-full bg-cyan-500/85 active:bg-cyan-400 text-black font-black text-[10px] flex items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none touch-none"
                   >
                     <span>JUMP</span>
                   </button>
                 </div>
 
-                {/* Mobile Drive / Hijack Car button (When near car) */}
+                {/* Mobile Drive / Hijack Car button (Only when right next to car) */}
                 {isNearCar && (
                   <button
                     onClick={handleToggleCar}
-                    className={`flex items-center gap-2 px-4 py-2.5 rounded-2xl text-black font-black text-xs uppercase tracking-wider shadow-2xl active:scale-90 border border-white/40 animate-pulse ${
+                    className={`flex items-center gap-1.5 px-3.5 py-2 rounded-2xl text-black font-black text-xs uppercase tracking-wider shadow-2xl active:scale-90 border border-white/40 animate-pulse ${
                       isNearTraffic
                         ? 'bg-gradient-to-r from-amber-400 to-rose-500 shadow-amber-500/50'
                         : 'bg-gradient-to-r from-cyan-400 to-emerald-400 shadow-cyan-500/50'
@@ -734,8 +739,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
           </div>
         )}
 
-        {/* Fast Travel Dock */}
-        <div className="flex items-center gap-1.5 sm:gap-2 overflow-x-auto max-w-full p-1 sm:p-1.5 rounded-2xl bg-lounge-800/85 backdrop-blur-md border border-white/10 shadow-2xl pointer-events-auto scrollbar-none touch-pan-x">
+        {/* Fast Travel Dock (desktop only; on touch it covered the controls, the Map has fast travel) */}
+        <div className={`${isMobile ? 'hidden' : 'flex'} items-center gap-1.5 sm:gap-2 overflow-x-auto max-w-full p-1 sm:p-1.5 rounded-2xl bg-lounge-800/85 backdrop-blur-md border border-white/10 shadow-2xl pointer-events-auto scrollbar-none touch-pan-x`}>
           <div className="flex items-center gap-1 px-2 text-[11px] sm:text-xs font-bold text-slate-400 shrink-0">
             <Compass className="w-3.5 h-3.5 text-cyan-400" />
             <span className="hidden sm:inline">Fast Travel:</span>
@@ -770,6 +775,31 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
           ))}
         </div>
       </div>
+
+      {/* Hint Toast (e.g., pressing F when not near a car) */}
+      {hintToast && (
+        <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-in fade-in duration-150">
+          <div className="px-4 py-1.5 rounded-full bg-slate-900/90 border border-amber-400/50 text-amber-200 text-xs font-bold shadow-xl backdrop-blur-md">
+            {hintToast}
+          </div>
+        </div>
+      )}
+
+      {/* Portrait recommendation: gentle non-trapping prompt placed clear of header & thumb controls */}
+      {isMobile && isPortrait && !dismissPortraitWarn && (
+        <div className="absolute bottom-48 left-3 right-3 max-w-sm mx-auto z-40 flex items-center justify-between gap-2 px-3 py-2 rounded-2xl bg-slate-950/90 border border-cyan-500/40 shadow-2xl pointer-events-auto">
+          <div className="flex items-center gap-2 text-xs text-slate-200">
+            <span className="text-lg">📱</span>
+            <span>Works best in <b>Landscape mode</b> — rotate your phone.</span>
+          </div>
+          <button
+            onClick={() => setDismissPortraitWarn(true)}
+            className="px-2.5 py-1 rounded-lg bg-cyan-500 text-black font-black text-[10px] uppercase shrink-0"
+          >
+            Got it
+          </button>
+        </div>
+      )}
 
       {/* Interactive Full City Map & Gaming Hubs Modal */}
       <WorldMapModal

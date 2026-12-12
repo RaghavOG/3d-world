@@ -3,6 +3,7 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { WWEFighter3D, CombatStatus } from '@/games/wwe/WWEFighter3D';
 import { NetSession, NetState, NetTransport, buildInviteLink, normaliseRoomCode } from '@/lib/netplay';
+import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
 import { AIDifficulty } from '@/lib/types';
 import {
@@ -98,6 +99,8 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
     if (state === 'connected' && sessionRef.current) {
       setOpponentLeft(false);
       setScreen('playing');
+      soundEngine.playWin();
+      soundEngine.playRingBell();
       gameRef.current?.startOnline(sessionRef.current);
     }
     if (state === 'closed') setOpponentLeft(true);
@@ -163,11 +166,28 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
   const copy = async (what: 'code' | 'link') => {
     const text = what === 'code' ? roomCode : buildInviteLink(roomCode);
     try {
-      await navigator.clipboard.writeText(text);
+      if (navigator.clipboard?.writeText) {
+        await navigator.clipboard.writeText(text);
+      } else {
+        throw new Error('fallback');
+      }
       setCopied(what);
       window.setTimeout(() => setCopied(null), 1800);
     } catch {
-      /* clipboard unavailable - the text is visible on screen anyway */
+      try {
+        const el = document.createElement('textarea');
+        el.value = text;
+        el.style.position = 'fixed';
+        el.style.opacity = '0';
+        document.body.appendChild(el);
+        el.select();
+        document.execCommand('copy');
+        document.body.removeChild(el);
+        setCopied(what);
+        window.setTimeout(() => setCopied(null), 1800);
+      } catch {
+        /* ignore */
+      }
     }
   };
 

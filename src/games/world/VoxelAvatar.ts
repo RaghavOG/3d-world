@@ -105,6 +105,27 @@ const CLIPS: Record<string, Clip> = {
       { t: 0.55, p: {} },
     ],
   },
+  // Rising launcher uppercut (3rd hit in rapid punch combo!)
+  uppercut: {
+    duration: 0.62, impact: 0.24,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.1, p: { by: -0.16, ux: 0.42, uy: 0.48, rax: -0.2, rex: -1.95, lkx: 0.75, rkx: 0.75, lax: -1.15, lex: -1.85 } },
+      { t: 0.24, p: { by: 0.14, bz: 0.24, ux: -0.22, uy: -0.46, rax: -2.35, rex: -0.65, raz: -0.06, lkx: 0.15, rkx: 0.15, hx: -0.2 } },
+      { t: 0.38, p: { by: 0.08, bz: 0.18, ux: -0.18, uy: -0.4, rax: -2.25, rex: -0.75 } },
+      { t: 0.62, p: {} },
+    ],
+  },
+  // Championship entrance / hype flex
+  taunt: {
+    duration: 1.1,
+    frames: [
+      { t: 0, p: {} },
+      { t: 0.25, p: { lax: -2.1, laz: 0.9, lex: -1.6, rax: -2.1, raz: -0.9, rex: -1.6, ux: -0.14, hx: -0.22, by: 0.06 } },
+      { t: 0.65, p: { lax: -2.35, laz: 1.05, lex: -1.75, rax: -2.35, raz: -1.05, rex: -1.75, ux: -0.18, hx: -0.28, by: 0.1 } },
+      { t: 1.1, p: {} },
+    ],
+  },
   // Roundhouse kick: chamber, whip, recoil
   kick: {
     duration: 0.8, impact: 0.3,

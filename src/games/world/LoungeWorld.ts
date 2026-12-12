@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { buildRingRoad, getRingLanes } from './RingRoad';
 import { GameId } from '@/lib/types';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
@@ -55,7 +56,7 @@ export class LoungeWorld {
   // Player & Avatar (Spawn on the Scenic Grand Highway Overlook)
   public avatar!: VoxelAvatar;
   private playerNameplate: THREE.Sprite | null = null;
-  public playerPosition = new THREE.Vector3(5.8, 0, 160.0);
+  public playerPosition = new THREE.Vector3(47.2, 0, 145.0);
   public yaw = Math.PI - 0.22;
   public pitch = 0.14;
   public speed = 8.5;
@@ -71,8 +72,8 @@ export class LoungeWorld {
   public cars: { car: VoxelVehicle; spec: CarSpec; parkedBody: RAPIER.RigidBody | null; isHijacked?: boolean }[] = [];
   public nearCarName = '';
   public isNearTrafficCar = false;
-  public readonly carEnterRange = 5.5;
-  public readonly trafficHijackRange = 7.2;
+  public readonly carEnterRange = 3.2;
+  public readonly trafficHijackRange = 4.0;
   private nearTrafficCar: TrafficVehicle | null = null;
   private hijackAnim: {
     t: number;
@@ -116,6 +117,7 @@ export class LoungeWorld {
   public npcManager!: NPCManager;
   public rivalManager!: RivalAgentManager;
   public onNpcChange?: (npc: WorldNPC | null) => void;
+  public onHintMessage?: (msg: string) => void;
   public onWorldReady?: () => void;
 
   // Pointer dragging
@@ -275,6 +277,7 @@ export class LoungeWorld {
     this.spawnEntities();
     this.buildCentralPlaza();
     this.buildWelcomeBillboard();
+    this.scene.add(buildRingRoad());
     this.buildGameBuildings();
     this.buildVoxelClouds();
     this.npcManager = new NPCManager(this.scene);
@@ -315,11 +318,19 @@ export class LoungeWorld {
         }
       }
 
-      // 2b. Mount GLB bodies on the other cars of the garage & warm fit cache for instant zero-lag hijacks
+      // 2b. Mount GLB bodies, accent tints & police lightbars on garage cars & warm fit cache
       this.cars.forEach((entry) => {
+        if (entry.spec.hasPoliceLightbar) {
+          entry.car.attachPoliceLightbar();
+        }
         if (!entry.spec.modelKey) return;
         const glb = loader.cloneModel(entry.spec.modelKey);
-        if (glb) entry.car.setCustomModel(glb, entry.spec.modelLength ?? 4.5, entry.spec.modelKey);
+        if (glb) {
+          entry.car.setCustomModel(glb, entry.spec.modelLength ?? 4.5, entry.spec.modelKey);
+          if (entry.spec.accentTint) {
+            entry.car.applyAccentTint(entry.spec.accentTint);
+          }
+        }
       });
 
       // Preload roadside verge markers
@@ -563,19 +574,24 @@ export class LoungeWorld {
     this.avatar.group.add(avatarAura);
     this.scene.add(this.avatar.group);
 
-    // Park the 4 garage cars along the scenic highway shoulders with clear lanes ahead
+    // Park all 7 garage cars along the Scenic Avenue (x = 40 +/- 4.4 real lanes)
     const garage: { x: number; z: number; yaw: number }[] = [
-      { x: 4.2, z: 164, yaw: 0 },
-      { x: 4.2, z: 154, yaw: 0 },
-      { x: -4.2, z: 154, yaw: Math.PI },
-      { x: -4.2, z: 164, yaw: Math.PI },
+      { x: 44.4, z: 145, yaw: 0 },
+      { x: 44.4, z: 132, yaw: 0 },
+      { x: 35.6, z: 132, yaw: Math.PI },
+      { x: 35.6, z: 145, yaw: Math.PI },
+      { x: 44.4, z: 119, yaw: 0 },
+      { x: 35.6, z: 119, yaw: Math.PI },
+      { x: 44.4, z: 106, yaw: 0 },
     ];
     this.cars = CAR_SPECS.map((spec, i) => {
+      const slot = garage[i % garage.length];
       const car = new VoxelVehicle(spec.color, { enableSpotLights: i === 0 });
       car.maxSpeed = spec.maxSpeed;
-      car.group.position.set(garage[i].x, 0, garage[i].z);
+      car.group.position.set(slot.x, 0, slot.z);
       car.group.rotation.order = 'YXZ';
-      car.group.rotation.set(0, garage[i].yaw, 0);
+      car.group.rotation.set(0, slot.yaw, 0);
+      if (spec.hasPoliceLightbar) car.attachPoliceLightbar();
       this.scene.add(car.group);
       return { car, spec, parkedBody: null };
     });
@@ -586,7 +602,7 @@ export class LoungeWorld {
     const ringMat = new THREE.MeshBasicMaterial({ color: 0x10b981, side: THREE.DoubleSide });
     this.carProximityRing = new THREE.Mesh(ringGeo, ringMat);
     this.carProximityRing.rotation.x = -Math.PI / 2;
-    this.carProximityRing.position.set(3.6, 0.04, 160.0);
+    this.carProximityRing.position.set(44.4, 0.04, 145.0);
     this.carProximityRing.visible = false;
     this.scene.add(this.carProximityRing);
 
@@ -796,7 +812,7 @@ export class LoungeWorld {
    */
   private buildWelcomeBillboard() {
     const gantry = new THREE.Group();
-    gantry.position.set(0, 0, 180.0);
+    gantry.position.set(40, 0, 170.0); // spans the x=40 avenue just ahead of the spawn
 
     const metalMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
@@ -1230,13 +1246,28 @@ export class LoungeWorld {
       this.avatar.setSittingPose(false);
       this.scene.add(this.avatar.group);
 
-      // Rotate vehicle exit offset by vehicle yaw so player always exits to the driver side
+      // Rotate vehicle exit offset by vehicle yaw and pick a spot free of house/wall colliders
       const carYaw = this.playerCar.group.rotation.y;
-      const localExit = new THREE.Vector3(-2.4, 0, 0).applyAxisAngle(
-        THREE.Object3D.DEFAULT_UP,
-        carYaw
+      const physics = PhysicsWorld.getInstance();
+      const candidateOffsets = [
+        new THREE.Vector3(-2.4, 0, 0),
+        new THREE.Vector3(2.4, 0, 0),
+        new THREE.Vector3(0, 0, -3.2),
+        new THREE.Vector3(0, 0, 3.2),
+        new THREE.Vector3(-3.8, 0, 0),
+      ];
+      let exitPos = this.playerCar.group.position.clone().add(
+        candidateOffsets[0].clone().applyAxisAngle(THREE.Object3D.DEFAULT_UP, carYaw)
       );
-      const exitPos = this.playerCar.group.position.clone().add(localExit);
+      for (const offset of candidateOffsets) {
+        const candidate = this.playerCar.group.position.clone().add(
+          offset.clone().applyAxisAngle(THREE.Object3D.DEFAULT_UP, carYaw)
+        );
+        if (physics.isSpaceClearForPlayer(candidate.x, 0, candidate.z, 0.55)) {
+          exitPos = candidate;
+          break;
+        }
+      }
       exitPos.y = 0; // Snap cleanly to ground surface
 
       // Car becomes a solid parked object again at the exact pose it stopped in
@@ -1288,6 +1319,7 @@ export class LoungeWorld {
 
       if (!parkedTarget) {
         soundEngine.playThud(0.05, 220);
+        this.onHintMessage?.('Walk right next to a car to drive or hijack [F]');
         return;
       }
 
@@ -1557,6 +1589,7 @@ export class LoungeWorld {
     }
     const key = e.key?.toLowerCase() ?? '';
     if (e.code === 'KeyF' || key === 'f') {
+      if (e.repeat) return;
       this.toggleDriveMode();
       return;
     }
@@ -1730,43 +1763,10 @@ export class LoungeWorld {
     if (this.trafficManager) {
       lanes.push(...this.trafficManager.extractWorldLanes());
     }
+    lanes.push(...getRingLanes());
 
-    // Permanent Grand Highway lanes (from Z = -280 to Z = +360)
-    lanes.push({
-      id: 'permanent-highway-south',
-      worldStart: new THREE.Vector3(4.4, 0.02, -280),
-      worldEnd: new THREE.Vector3(4.4, 0.02, 360),
-      direction: new THREE.Vector3(0, 0, 1),
-      speedLimit: 60,
-      length: 640,
-    });
-    lanes.push({
-      id: 'permanent-highway-north',
-      worldStart: new THREE.Vector3(-4.4, 0.02, 360),
-      worldEnd: new THREE.Vector3(-4.4, 0.02, -280),
-      direction: new THREE.Vector3(0, 0, -1),
-      speedLimit: 60,
-      length: 640,
-    });
-
-    // Permanent Cross Avenues at Z = 0
-    lanes.push({
-      id: 'permanent-avenue-east',
-      worldStart: new THREE.Vector3(-280, 0.02, 3.5),
-      worldEnd: new THREE.Vector3(280, 0.02, 3.5),
-      direction: new THREE.Vector3(1, 0, 0),
-      speedLimit: 45,
-      length: 560,
-    });
-    lanes.push({
-      id: 'permanent-avenue-west',
-      worldStart: new THREE.Vector3(280, 0.02, -3.5),
-      worldEnd: new THREE.Vector3(-280, 0.02, -3.5),
-      direction: new THREE.Vector3(-1, 0, 0),
-      speedLimit: 45,
-      length: 560,
-    });
-
+    // (The old hard-coded "permanent highway" lanes at x=+/-4.4 and z=+/-3.5 had no road under them:
+    //  they sat on grass between chunks and dragged autodrive off-road. Only real chunk lanes now.)
     return lanes;
   }
 
@@ -1775,7 +1775,7 @@ export class LoungeWorld {
     const carPos = this.playerCar.group.position;
     const allLanes = this.getAllRoadLanes();
 
-    let targetX = 4.4;
+    let targetX = 44.4;
     let targetZ = Number.isFinite(carPos.z) ? carPos.z : 0;
     let targetYaw = 0;
 
@@ -1883,8 +1883,12 @@ export class LoungeWorld {
             lane = candidates[0];
           } else {
             // Prefer straight-ahead continuation
-            const straight = candidates.find((c) => c.direction.dot(lane!.direction) > 0.7);
-            lane = straight || candidates[Math.floor(Math.random() * candidates.length)];
+            // Pick the MOST aligned continuation. Turn arcs start nearly straight too, so a
+            // first-match ">0.7" test kept choosing a turn at every junction -> circling a block.
+            const cur = lane!;
+            lane = candidates.reduce((best, c) =>
+              c.direction.dot(cur.direction) > best.direction.dot(cur.direction) ? c : best
+            );
           }
           this.activeAutodriveLane = lane;
         } else {
@@ -1927,9 +1931,10 @@ export class LoungeWorld {
       targetPoint = lane.worldStart.clone().addScaledVector(lane.direction, targetProgress);
     } else {
       const overflow = targetProgress - lane.length;
-      const connected = allLanes.find(
-        (cand) => cand.id !== lane!.id && cand.worldStart.distanceTo(lane!.worldEnd) < 5.0
-      );
+      const cur = lane!;
+      const connected = allLanes
+        .filter((cand) => cand.id !== cur.id && cand.worldStart.distanceTo(cur.worldEnd) < 5.0)
+        .sort((p, q) => q.direction.dot(cur.direction) - p.direction.dot(cur.direction))[0];
       if (connected) {
         targetPoint = connected.worldStart.clone().addScaledVector(connected.direction, Math.min(connected.length, overflow));
       } else {
@@ -1985,6 +1990,28 @@ export class LoungeWorld {
     }
 
     return { throttle, steer };
+  }
+
+  /** Pulls a desired 3rd-person camera point forward if a static house/wall sits between focus and camera */
+  private clampCameraAgainstBuildings(pivot: THREE.Vector3, desiredCamPos: THREE.Vector3): THREE.Vector3 {
+    const dir = desiredCamPos.clone().sub(pivot);
+    const maxDist = dir.length();
+    if (maxDist < 0.3) return desiredCamPos;
+    dir.divideScalar(maxDist);
+    const hitDist = PhysicsWorld.getInstance().castStaticRayDistance(
+      pivot.x,
+      pivot.y,
+      pivot.z,
+      dir.x,
+      dir.y,
+      dir.z,
+      maxDist
+    );
+    if (hitDist < maxDist) {
+      const safeDist = Math.max(1.1, hitDist - 0.35);
+      return pivot.clone().addScaledVector(dir, safeDist);
+    }
+    return desiredCamPos;
   }
 
   private animate = () => {
@@ -2153,11 +2180,13 @@ export class LoungeWorld {
         : this.vehiclePhysics.maxSpeed;
       this.playerCar.updateWheelVisuals(delta, this.vehiclePhysics.speed, this.vehiclePhysics.steerAngle);
       this.playerCar.updateDriftSmoke(delta, this.vehiclePhysics.isDrifting);
+      this.playerCar.updateVisualEffects(delta, this.vehiclePhysics.isBoosting);
       const crash = this.vehiclePhysics.consumeImpact();
       if (crash > 0) soundEngine.playThud(Math.min(0.5, 0.12 + crash * 0.012), 70 + Math.min(60, crash * 2));
       this.playerCar.setBrakingState(throttle < 0 || this.keys.handbrake);
     } else {
       this.playerCar.update(delta, throttle, steer, this.keys.handbrake);
+      this.playerCar.updateVisualEffects(delta, this.isSprinting && throttle > 0);
     }
 
     const throttleRatio = Math.abs(throttle);
@@ -2195,7 +2224,8 @@ export class LoungeWorld {
     );
 
     // Smooth, frame-rate independent trailing chase camera interpolation (AAA feel without chord-cutting or jitter)
-    const targetCamPos = carPos.clone().add(camOffset);
+    const carPivot = carPos.clone().add(new THREE.Vector3(0, 1.5, 0));
+    const targetCamPos = this.clampCameraAgainstBuildings(carPivot, carPos.clone().add(camOffset));
     const speedRatioCam = Math.min(1.0, Math.abs(this.playerCar.speed) / this.playerCar.maxSpeed);
     const camLerpRate = 9.0 + speedRatioCam * 4.0;
     const camAlpha = 1.0 - Math.exp(-camLerpRate * delta);
@@ -2276,7 +2306,8 @@ export class LoungeWorld {
       Math.cos(this.yaw) * this.cameraDistance * Math.cos(this.pitch)
     );
 
-    const targetWalkCam = this.playerPosition.clone().add(camOffset);
+    const walkPivot = this.playerPosition.clone().add(new THREE.Vector3(0, 1.45, 0));
+    const targetWalkCam = this.clampCameraAgainstBuildings(walkPivot, this.playerPosition.clone().add(camOffset));
     if (!this.rivalManager?.getSpectatedCameraTarget()) {
       this.camera.position.lerp(targetWalkCam, Math.min(1.0, delta * 12.0));
       this._camTarget.lerp(this.playerPosition.clone().add(new THREE.Vector3(0, 1.4, 0)), Math.min(1.0, delta * 14.0));

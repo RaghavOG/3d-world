@@ -143,42 +143,40 @@ export class VehiclePhysics {
     this.isBoosting = boostInput && throttleInput > 0 && vFwd > -1;
     const topSpeed = this.isBoosting ? s.boostSpeed : s.maxSpeed;
 
-    // throttle pedal ramps in (no instant jolt) and releases faster
+    // throttle pedal responds snappily without teleporting
     const wantThrottle = Math.max(0, throttleInput);
-    const ramp = wantThrottle > this.throttleSmooth ? 5.0 : 9.0;
+    const ramp = wantThrottle > this.throttleSmooth ? 12.5 : 10.0;
     this.throttleSmooth += (wantThrottle - this.throttleSmooth) * Math.min(1, ramp * dt);
 
     // ---- steering -----------------------------------------------------------------------
     const speedAbs = Math.abs(vFwd);
-    // high speed => smaller wheel angle available (speed sensitive steering)
-    const steerLimit = s.maxSteer / (1 + Math.pow(speedAbs / 32, 2));
+    // keep high-speed lane changes crisp while damping twitchiness
+    const steerLimit = s.maxSteer / (1 + Math.pow(speedAbs / 46, 1.6));
     const targetSteer = -steerInput * steerLimit;
-    const steerRate = steerInput !== 0 ? 7.5 : 10.0;
+    const steerRate = steerInput !== 0 ? 9.5 : 12.0;
     this.steerAngle += (targetSteer - this.steerAngle) * Math.min(1, steerRate * dt);
 
     // ---- drift state --------------------------------------------------------------------
     const lateralNow = vx * fz - vz * fx; // along "left" axis (cos yaw, -sin yaw) is vx*fz - vz*fx
     const slipDeg = (Math.atan2(Math.abs(lateralNow), Math.max(2.5, speedAbs)) * 180) / Math.PI;
-    const startDrift = handbrake && speedAbs > 7 && Math.abs(steerInput) > 0.1;
-    const keepDrift = this.isDrifting && (handbrake || slipDeg > 14) && speedAbs > 5;
+    const startDrift = handbrake && speedAbs > 6.5 && Math.abs(steerInput) > 0.1;
+    const keepDrift = this.isDrifting && (handbrake || slipDeg > 14) && speedAbs > 4.5;
     this.isDrifting = startDrift || keepDrift;
 
     // ---- yaw rate (bicycle model) -------------------------------------------------------
-    const steerSpeed = speedAbs < 1.5 ? (throttleInput !== 0 ? 1.5 * Math.sign(throttleInput || 1) : vFwd) : vFwd;
+    const steerSpeed = speedAbs < 1.5 ? (throttleInput !== 0 ? 1.8 * Math.sign(throttleInput || 1) : vFwd) : vFwd;
     let yawRate = (steerSpeed * Math.tan(this.steerAngle)) / s.wheelbase;
     if (this.isDrifting) {
-      // rear steps out: more rotation, but capped so the car slides instead of spinning like a top
-      yawRate = THREE.MathUtils.clamp(yawRate * 1.5, -2.1, 2.1);
-      // Counter-steer assist: the further the tail hangs out, the less the car may rotate into the
-      // slide (keeps drifts controllable on a keyboard instead of ending in a spin)
+      // rear steps out: more rotation, capped so drifts stay controllable
+      yawRate = THREE.MathUtils.clamp(yawRate * 1.55, -2.35, 2.35);
       const slipRad = Math.atan2(Math.abs(lateralNow), Math.max(2.5, speedAbs));
       const intoSlide = Math.sign(yawRate) === -Math.sign(lateralNow);
       if (intoSlide) {
-        const over = (slipRad - 0.6) / 0.25; // 34 deg: start easing, ~48 deg: no more rotation
+        const over = (slipRad - 0.6) / 0.25;
         yawRate *= THREE.MathUtils.clamp(1 - over, 0, 1);
       }
     } else {
-      const maxLat = s.grip * 1.7; // m/s^2 the tyres can hold
+      const maxLat = s.grip * 2.45; // m/s^2 the tyres can hold
       const maxYaw = maxLat / Math.max(speedAbs, 1);
       yawRate = THREE.MathUtils.clamp(yawRate, -maxYaw, maxYaw);
     }
@@ -198,7 +196,7 @@ export class VehiclePhysics {
     const gearPos = Math.min(gearsF - 0.001, ratio * gearsF);
     const gearIdx = Math.floor(gearPos);
     const gearFrac = gearPos - gearIdx;
-    if (gearIdx > this.lastGearIdx && throttleInput > 0) this.shiftTimer = 0.13;
+    if (gearIdx > this.lastGearIdx && throttleInput > 0) this.shiftTimer = 0.06;
     this.lastGearIdx = gearIdx;
     this.shiftTimer = Math.max(0, this.shiftTimer - dt);
     this.gear = gearIdx + 1;
@@ -207,27 +205,27 @@ export class VehiclePhysics {
     let accel = 0;
     if (throttleInput > 0) {
       if (vFwd < -1) {
-        accel = s.brakeDecel; // fighting reverse momentum
+        accel = s.brakeDecel * 1.15; // crisp braking out of reverse
       } else {
         const peak = this.isBoosting ? s.boostAccel : s.peakAccel;
-        const curve = Math.max(0, 1 - Math.pow(ratio, 2.2));
-        const shiftCut = this.shiftTimer > 0 ? 0.25 : 1;
-        // slight torque dip at the end of each gear gives the sawtooth "pull" of a gearbox
-        const gearPull = 0.88 + 0.12 * (1 - gearFrac);
+        const curve = Math.max(0.18, 1 - Math.pow(ratio, 2.4));
+        const shiftCut = this.shiftTimer > 0 ? 0.8 : 1;
+        // crisp gearbox torque curve without stalling shifts
+        const gearPull = 0.92 + 0.08 * (1 - gearFrac);
         accel = peak * curve * gearPull * shiftCut * this.throttleSmooth;
-        if (vFwd > topSpeed) accel = -4; // coming off nitro
+        if (vFwd > topSpeed) accel = -5; // smooth bleed back to top speed after boost
       }
     } else if (throttleInput < 0) {
       if (vFwd > 1) {
-        accel = -s.brakeDecel;
+        accel = -s.brakeDecel * 1.15;
       } else {
-        // reverse
+        // responsive reverse acceleration
         const rr = Math.max(0, 1 - Math.abs(vFwd) / s.reverseMax);
-        accel = -s.peakAccel * 0.55 * rr;
+        accel = -s.peakAccel * 0.72 * rr;
       }
     } else {
       // coasting: rolling resistance + engine braking + aero drag
-      const resist = 1.1 + 0.0011 * vFwd * vFwd;
+      const resist = 1.2 + 0.0012 * vFwd * vFwd;
       accel = -Math.sign(vFwd) * Math.min(Math.abs(vFwd) / Math.max(dt, 1e-3), resist);
     }
 
@@ -243,10 +241,10 @@ export class VehiclePhysics {
     }
 
     // ---- lateral grip -------------------------------------------------------------------
-    const speedGrip = 1 - 0.3 * Math.min(1, speedAbs / s.maxSpeed);
+    const speedGrip = 1 - 0.22 * Math.min(1, speedAbs / s.maxSpeed);
     const gripNow = (this.isDrifting || handbrake ? s.driftGrip : s.grip) * speedGrip;
     // friction is a force, not a spring: cap how much sideways speed the tyres can remove per frame
-    const maxLatDecel = this.isDrifting || handbrake ? s.driftGrip * 3.4 : s.grip * 2.2;
+    const maxLatDecel = this.isDrifting || handbrake ? s.driftGrip * 3.6 : s.grip * 3.0;
     const latCap = maxLatDecel * dt;
     const latDecay = THREE.MathUtils.clamp(vLat * (1 - Math.exp(-gripNow * dt)), -latCap, latCap);
     vLat -= latDecay;

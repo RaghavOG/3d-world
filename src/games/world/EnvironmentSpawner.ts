@@ -137,7 +137,7 @@ export class EnvironmentSpawner {
     if (hasNorthSouthRoad && Math.abs(cz) % 2 === 1) {
       const parkX = Math.abs(seed % 2) === 0 ? -8.2 : 8.2;
       const parkZ = -14;
-      this.addParkedCar(group, parkX, parkZ, seed);
+      this.addParkedCar(group, chunkKey, chunkCenterX, chunkCenterZ, parkX, parkZ, seed);
     }
   }
 
@@ -595,13 +595,34 @@ export class EnvironmentSpawner {
     }
   }
 
-  private addParkedCar(group: THREE.Group, x: number, z: number, seed: number) {
+  private addParkedCar(
+    group: THREE.Group,
+    chunkKey: string,
+    chunkCenterX: number,
+    chunkCenterZ: number,
+    x: number,
+    z: number,
+    seed: number
+  ) {
     const glbCar = this.assetLoader.getRandomVehicle(seed);
     if (glbCar) {
+      const rotY = x > 0 ? 0 : Math.PI;
       glbCar.scale.set(1.35, 1.35, 1.35);
       glbCar.position.set(x, 0.22, z);
-      glbCar.rotation.y = x > 0 ? 0 : Math.PI;
+      glbCar.rotation.y = rotY;
       group.add(glbCar);
+
+      // Solid collider so players & driving cars cannot clip through curbside vehicles
+      this.collisionSystem.registerChunkBuilding(
+        chunkKey,
+        chunkCenterX + x,
+        0,
+        chunkCenterZ + z,
+        2.1,
+        1.5,
+        4.4,
+        rotY
+      );
     }
   }
 }

@@ -1,3 +1,4 @@
+import { isNearRing } from '../RingRoad';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { PhysicsWorld } from './PhysicsWorld';
 
@@ -37,12 +38,18 @@ export class CollisionSystem {
    */
   public registerStation(id: string, x: number, z: number, kind: 'cylinder' | 'box') {
     if (!this.physics.isReady) return;
-    const body =
-      kind === 'cylinder'
-        ? this.physics.createStaticCylinder(x, 3.0, z, 10.8, 6.0)
-        : this.physics.createStaticBox(x, 3.9, z, 9.0, 7.8, 9.0);
-    this.permanentColliders.push(body);
-    this.stationBodies.set(id, body);
+    if (kind === 'cylinder') {
+      const body = this.physics.createStaticCylinder(x, 3.2, z, 11.4, 6.4);
+      this.permanentColliders.push(body);
+      this.stationBodies.set(id, body);
+      // Crimson entrance arch pillars/portal so player stops cleanly at the portal threshold
+      const portalBody = this.physics.createStaticBox(x, 2.2, z + 9.6, 5.4, 4.4, 2.6);
+      this.permanentColliders.push(portalBody);
+    } else {
+      const body = this.physics.createStaticBox(x, 4.0, z, 9.6, 8.0, 9.6);
+      this.permanentColliders.push(body);
+      this.stationBodies.set(id, body);
+    }
   }
 
   /**
@@ -59,6 +66,7 @@ export class CollisionSystem {
     rotY: number = 0
   ) {
     if (!this.physics.isReady) return;
+    if (isNearRing(x, z, 2)) return; // nothing solid on the Grand Ring Boulevard
 
     const key = String(chunkId);
     const body = this.physics.createStaticBox(x, y + height / 2, z, width, height, depth, rotY);
@@ -77,6 +85,7 @@ export class CollisionSystem {
     height: number = 3.2
   ) {
     if (!this.physics.isReady) return;
+    if (isNearRing(x, z, 2)) return; // nothing solid on the Grand Ring Boulevard
 
     const key = String(chunkId);
     const body = this.physics.createStaticCylinder(x, y + height / 2, z, radius, height);

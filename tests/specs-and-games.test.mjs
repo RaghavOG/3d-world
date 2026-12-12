@@ -8,8 +8,8 @@ import { spawnSync } from 'node:child_process';
 import { CAR_SPECS } from '../src/games/world/physics/CarSpecs.ts';
 
 describe('CarSpecs Catalogue Invariants', () => {
-  it('contains at least 4 distinct vehicles with unique IDs and names', () => {
-    assert.ok(CAR_SPECS.length >= 4);
+  it('contains at least 7 distinct vehicles with unique IDs and names', () => {
+    assert.ok(CAR_SPECS.length >= 7, `Expected >= 7 vehicles, got ${CAR_SPECS.length}`);
     const ids = new Set(CAR_SPECS.map((c) => c.id));
     const names = new Set(CAR_SPECS.map((c) => c.name));
     assert.equal(ids.size, CAR_SPECS.length, 'Car IDs must be unique');
@@ -153,16 +153,31 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
       vehicleSource.includes('enableSpotLights') && vehicleSource.includes('modelFitCache'),
       'VoxelVehicle must gate SpotLights and cache GLB fit bounds to avoid hijack frame drops'
     );
+
+    const worldSource = readFileSync(new URL('../src/games/world/LoungeWorld.ts', import.meta.url), 'utf8');
+    const enterMatch = worldSource.match(/carEnterRange\s*=\s*([\d.]+)/);
+    assert.ok(enterMatch && Number(enterMatch[1]) <= 3.5, 'carEnterRange must require standing right next to a car');
+    assert.ok(worldSource.includes('clampCameraAgainstBuildings'), 'Camera must raycast against static buildings');
+
+    const wweSource = readFileSync(new URL('../src/games/wwe/WWEFighter3D.ts', import.meta.url), 'utf8');
+    assert.ok(wweSource.includes('uppercut') && wweSource.includes("play('taunt'"), 'WWE must support 3-hit uppercut combo and entrance taunt');
+
+    const wweCanvasSource = readFileSync(new URL('../src/components/WWECombatCanvas.tsx', import.meta.url), 'utf8');
+    assert.ok(wweCanvasSource.includes('playRingBell'), 'WWE online lobby must ring bell when opponent joins');
   });
 });
 
 describe('Online Netplay ICE/TURN & Relay Fallback', () => {
-  it('configures redundant STUN + TCP/TLS 443 TURN servers for deployed NAT traversal', async () => {
+  it('excludes dead openrelay.metered.ca, includes active STUNs, and supports custom TURN env overrides', async () => {
     const { buildIceServers, buildPeerOptions } = await import('../src/lib/netplay.ts');
     const servers = buildIceServers();
     const urls = servers.flatMap((s) => (Array.isArray(s.urls) ? s.urls : [s.urls]));
-    assert.ok(urls.some((u) => u.startsWith('stun:')), 'Must include STUN servers');
-    assert.ok(urls.some((u) => u.startsWith('turn:') || u.startsWith('turns:')), 'Must include TURN relay servers');
+    assert.ok(urls.some((u) => u.startsWith('stun:stun.cloudflare.com')), 'Must include Cloudflare STUN');
+    assert.ok(!urls.some((u) => u.includes('openrelay.metered.ca')), 'Must not use blackholed openrelay.metered.ca');
+    process.env.NEXT_PUBLIC_TURN_URL = 'turn:global.relay.metered.ca:443?transport=tcp';
+    const withTurn = buildIceServers();
+    delete process.env.NEXT_PUBLIC_TURN_URL;
+    assert.ok(withTurn[0].urls === 'turn:global.relay.metered.ca:443?transport=tcp');
     const opts = buildPeerOptions();
     assert.equal(opts.secure, true);
     assert.equal(opts.port, 443);

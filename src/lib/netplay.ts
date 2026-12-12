@@ -22,27 +22,6 @@ export const DEFAULT_ICE_SERVERS: RTCIceServer[] = [
   { urls: 'stun:stun1.l.google.com:19302' },
   { urls: 'stun:stun.cloudflare.com:3478' },
   { urls: 'stun:global.stun.twilio.com:3478' },
-  // OpenRelay public TURN relays (UDP 80 + TCP 443 + TLS 443 for strict corporate/mobile NATs)
-  {
-    urls: 'turn:openrelay.metered.ca:80',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:openrelay.metered.ca:443',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turn:openrelay.metered.ca:443?transport=tcp',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
-  {
-    urls: 'turns:openrelay.metered.ca:443?transport=tcp',
-    username: 'openrelayproject',
-    credential: 'openrelayproject',
-  },
 ];
 
 export function buildIceServers(): RTCIceServer[] {
@@ -71,14 +50,34 @@ export function buildIceServers(): RTCIceServer[] {
   return servers;
 }
 
-export function buildPeerOptions(): PeerJSOption {
+export async function fetchRuntimeIceServers(): Promise<RTCIceServer[]> {
+  const base = buildIceServers();
+  if (typeof window === 'undefined') return base;
+  try {
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 1200);
+    const res = await fetch('/api/netplay?action=ice', { cache: 'no-store', signal: controller.signal });
+    clearTimeout(timer);
+    if (res.ok) {
+      const data = (await res.json()) as { iceServers?: RTCIceServer[] };
+      if (Array.isArray(data.iceServers) && data.iceServers.length > 0) {
+        return [...data.iceServers, ...base];
+      }
+    }
+  } catch {
+    /* ignore timeout */
+  }
+  return base;
+}
+
+export function buildPeerOptions(iceServers?: RTCIceServer[]): PeerJSOption {
   return {
     host: '0.peerjs.com',
     port: 443,
     path: '/',
     secure: true,
     config: {
-      iceServers: buildIceServers(),
+      iceServers: iceServers && iceServers.length > 0 ? iceServers : buildIceServers(),
       iceCandidatePoolSize: 4,
     },
   };
@@ -144,8 +143,8 @@ export class NetSession {
     const session = new NetSession('host');
     session.onState = onState;
     session.setState('opening', 'Creating room...');
-    const { Peer } = await import('peerjs');
-    const peerOpts = buildPeerOptions();
+    const [{ Peer }, runtimeIce] = await Promise.all([import('peerjs'), fetchRuntimeIceServers()]);
+    const peerOpts = buildPeerOptions(runtimeIce);
 
     const open = (attempt: number) => {
       const code = randomCode();
@@ -194,8 +193,8 @@ export class NetSession {
     session.onState = onState;
     session.code = normaliseRoomCode(rawCode);
     session.setState('connecting', 'Connecting to room ' + session.code + '...');
-    const { Peer } = await import('peerjs');
-    const peer = new Peer(buildPeerOptions());
+    const [{ Peer }, runtimeIce] = await Promise.all([import('peerjs'), fetchRuntimeIceServers()]);
+    const peer = new Peer(buildPeerOptions(runtimeIce));
     session.peer = peer;
 
     peer.on('open', () => {
@@ -205,12 +204,12 @@ export class NetSession {
       });
       session.attach(conn);
 
-      // If strict NAT blocks WebRTC + TURN within 6s, auto-promote to HTTPS Cloud Relay
+      // If strict NAT blocks direct P2P within 4.5s, auto-promote to HTTPS Cloud Relay
       session.relayPromoteTimerId = setTimeout(() => {
         if (!session.disposed && session.state === 'connecting' && !session.relayActive) {
-          void session.promoteGuestToRelay('Switching to Cloud Relay (firewall/NAT detected)...');
+          void session.promoteGuestToRelay('Switching to Cloud Relay (NAT/firewall)...');
         }
-      }, 6000);
+      }, 4500);
 
       // Final hard timeout if neither WebRTC nor Cloud Relay opens
       session.connectTimeoutId = setTimeout(() => {
