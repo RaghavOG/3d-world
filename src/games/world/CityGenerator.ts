@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isNearRing } from './RingRoad';
+import { isNearCityLandmark, isNearGameStation } from './CityLandmarks';
 import { AssetLoader } from './AssetLoader';
 import { CollisionSystem } from './physics/CollisionSystem';
 
@@ -123,8 +124,16 @@ export class CityGenerator {
 
     // Place each building model and register static collision box
     slots.forEach((slot, slotIdx) => {
-      // keep the Grand Ring Boulevard clear
-      if (isNearRing(chunkCenterX + slot.x, chunkCenterZ + slot.z)) return;
+      const worldSlotX = chunkCenterX + slot.x;
+      const worldSlotZ = chunkCenterZ + slot.z;
+      // Keep the Grand Ring Boulevard, Civic Landmarks & Game Stations clear
+      if (
+        isNearRing(worldSlotX, worldSlotZ) ||
+        isNearCityLandmark(worldSlotX, worldSlotZ, 23) ||
+        isNearGameStation(worldSlotX, worldSlotZ, 23)
+      ) {
+        return;
+      }
       const slotSeed = seed + slotIdx * 13;
       const glbBuilding = this.assetLoader.getRandomBuilding(slotSeed);
       const heightVar = Math.abs((slotSeed >> 3) % 7);

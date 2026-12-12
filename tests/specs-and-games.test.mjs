@@ -184,3 +184,43 @@ describe('Online Netplay ICE/TURN & Relay Fallback', () => {
     assert.ok(opts.config.iceServers.length >= 4);
   });
 });
+
+describe('City Landmarks & Game Venue Road Clearance', () => {
+  it('places 15 civic landmarks + 8 game venues clear of grid roads, Ring Boulevard, and each other', async () => {
+    const { CITY_LANDMARKS, GAME_STATION_COORDS } = await import('../src/games/world/CityLandmarks.ts');
+    const { isNearRing } = await import('../src/games/world/RingRoad.ts');
+
+    assert.equal(CITY_LANDMARKS.length, 15);
+    assert.equal(GAME_STATION_COORDS.length, 8);
+
+    const ids = new Set(CITY_LANDMARKS.map((l) => l.id));
+    assert.equal(ids.size, 15, 'All 15 civic landmark IDs must be unique');
+
+    const roadAxes = [-280, -120, 40, 200, 360];
+    const checkRoadClear = (name, x, z) => {
+      for (const axis of roadAxes) {
+        assert.ok(Math.abs(x - axis) >= 22, `${name} (${x},${z}) overlaps N-S road at x=${axis}`);
+        assert.ok(Math.abs(z - axis) >= 22, `${name} (${x},${z}) overlaps E-W road at z=${axis}`);
+      }
+      assert.equal(isNearRing(x, z, 14), false, `${name} (${x},${z}) overlaps Grand Ring Boulevard`);
+    };
+
+    for (const lm of CITY_LANDMARKS) {
+      checkRoadClear(lm.id, lm.x, lm.z);
+    }
+    for (const st of GAME_STATION_COORDS) {
+      checkRoadClear(st.id, st.x, st.z);
+    }
+
+    const allBuildings = [
+      ...CITY_LANDMARKS.map((l) => ({ id: l.id, x: l.x, z: l.z })),
+      ...GAME_STATION_COORDS,
+    ];
+    for (let i = 0; i < allBuildings.length; i++) {
+      for (let j = i + 1; j < allBuildings.length; j++) {
+        const d = Math.hypot(allBuildings[i].x - allBuildings[j].x, allBuildings[i].z - allBuildings[j].z);
+        assert.ok(d >= 26, `${allBuildings[i].id} and ${allBuildings[j].id} are too close (${d.toFixed(1)}m)`);
+      }
+    }
+  });
+});

@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { isNearRing } from './RingRoad';
+import { isNearCityLandmark, isNearGameStation } from './CityLandmarks';
 import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js';
 
 /**
@@ -246,10 +247,14 @@ export class ChunkManager {
       centerZ,
       seed
     );
-    // Props that landed on the Grand Ring Boulevard are dropped (their colliders were skipped too)
+    // Props that landed on the Grand Ring Boulevard or inside Civic/Game Landmarks are dropped
     for (const child of [...group.children]) {
       if (child === baseGround || child === roadData.group) continue;
-      if (isNearRing(centerX + child.position.x, centerZ + child.position.z, 2)) group.remove(child);
+      const wx = centerX + child.position.x;
+      const wz = centerZ + child.position.z;
+      if (isNearRing(wx, wz, 2) || isNearCityLandmark(wx, wz, 14) || isNearGameStation(wx, wz, 14)) {
+        group.remove(child);
+      }
     }
 
     return {

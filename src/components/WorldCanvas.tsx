@@ -2,6 +2,7 @@
 
 import React, { useEffect, useRef, useState } from 'react';
 import { LoungeWorld, StationData } from '@/games/world/LoungeWorld';
+import type { CityLandmarkDef } from '@/games/world/CityLandmarks';
 import { WorldNPC } from '@/games/world/NPCManager';
 import type { RivalSnapshot, RaceSnapshot } from '@/games/world/RivalAgentManager';
 import { VirtualJoystick } from './VirtualJoystick';
@@ -22,6 +23,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
   const worldRef = useRef<LoungeWorld | null>(null);
 
   const [nearbyStation, setNearbyStation] = useState<StationData | null>(null);
+  const [nearbyLandmark, setNearbyLandmark] = useState<CityLandmarkDef | null>(null);
   const [nearbyNpc, setNearbyNpc] = useState<WorldNPC | null>(null);
   const [isDriving, setIsDriving] = useState(false);
   const [isNearCar, setIsNearCar] = useState(false);
@@ -71,6 +73,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
     const world = new LoungeWorld();
     world.onProximityChange = (station) => {
       setNearbyStation(station);
+    };
+    world.onLandmarkChange = (landmark) => {
+      setNearbyLandmark(landmark);
     };
     world.onNpcChange = (npc) => {
       setNearbyNpc(npc);
@@ -775,6 +780,19 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
           ))}
         </div>
       </div>
+
+      {/* Civic Landmark Badge (Shown briefly when passing Hospital, School, Shops, etc.) */}
+      {!nearbyStation && !nearbyNpc && nearbyLandmark && (
+        <div className="absolute top-14 sm:top-20 left-1/2 -translate-x-1/2 z-25 pointer-events-none animate-in fade-in duration-200">
+          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/85 backdrop-blur-md border border-amber-400/35 shadow-xl text-xs">
+            <span className="text-base">{nearbyLandmark.icon}</span>
+            <span className="font-bold text-white whitespace-nowrap">{nearbyLandmark.name}</span>
+            <span className="hidden sm:inline text-[10px] font-bold uppercase text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full">
+              {nearbyLandmark.category}
+            </span>
+          </div>
+        </div>
+      )}
 
       {/* Hint Toast (e.g., pressing F when not near a car) */}
       {hintToast && (

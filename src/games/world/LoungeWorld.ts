@@ -1,5 +1,6 @@
 import * as THREE from 'three';
 import { buildRingRoad, getRingLanes } from './RingRoad';
+import { CITY_LANDMARKS, CityLandmarkDef, buildLandmarkMesh } from './CityLandmarks';
 import { GameId } from '@/lib/types';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
@@ -110,7 +111,9 @@ export class LoungeWorld {
   public stations: StationData[] = [];
   public stationObjects: THREE.Group[] = [];
   public currentNearbyStation: StationData | null = null;
+  public currentNearbyLandmark: CityLandmarkDef | null = null;
   public onProximityChange?: (station: StationData | null) => void;
+  public onLandmarkChange?: (landmark: CityLandmarkDef | null) => void;
   public onDrivingChange?: (isDriving: boolean) => void;
   public onCarProximityChange?: (near: boolean, carName?: string, isTraffic?: boolean) => void;
   public onTimeChange?: (hours: number, isNight: boolean) => void;
@@ -179,10 +182,10 @@ export class LoungeWorld {
         category: 'Tabletop',
         status: 'Planned',
         icon: '♟️',
-        position: new THREE.Vector3(-75, 0, 45),
+        position: new THREE.Vector3(-82, 0, 72),
         color: 0xf59e0b,
         triggerRadius: 16.0,
-        entrancePosition: new THREE.Vector3(-65, 0, 45),
+        entrancePosition: new THREE.Vector3(-82, 0, 60),
       },
       {
         id: 'tower-stacker',
@@ -190,10 +193,10 @@ export class LoungeWorld {
         category: 'Arcade',
         status: 'In Development',
         icon: '🧱',
-        position: new THREE.Vector3(-35, 0, -80),
+        position: new THREE.Vector3(-155, 0, -78),
         color: 0x10b981,
         triggerRadius: 16.0,
-        entrancePosition: new THREE.Vector3(-35, 0, -70),
+        entrancePosition: new THREE.Vector3(-145, 0, -78),
       },
       {
         id: 'air-hockey',
@@ -201,10 +204,10 @@ export class LoungeWorld {
         category: 'Sports',
         status: 'In Development',
         icon: '🏒',
-        position: new THREE.Vector3(35, 0, -80),
+        position: new THREE.Vector3(155, 0, -78),
         color: 0x38bdf8,
         triggerRadius: 16.0,
-        entrancePosition: new THREE.Vector3(35, 0, -70),
+        entrancePosition: new THREE.Vector3(145, 0, -78),
       },
       {
         id: 'bowling',
@@ -212,10 +215,10 @@ export class LoungeWorld {
         category: 'Sports',
         status: 'Planned',
         icon: '🎳',
-        position: new THREE.Vector3(75, 0, 45),
+        position: new THREE.Vector3(155, 0, 82),
         color: 0xa855f7,
         triggerRadius: 16.0,
-        entrancePosition: new THREE.Vector3(65, 0, 45),
+        entrancePosition: new THREE.Vector3(155, 0, 70),
       },
       {
         id: 'pool-8ball',
@@ -223,10 +226,10 @@ export class LoungeWorld {
         category: 'Sports',
         status: 'Planned',
         icon: '🎱',
-        position: new THREE.Vector3(0, 0, -125),
+        position: new THREE.Vector3(-15, 0, -155),
         color: 0x059669,
         triggerRadius: 16.0,
-        entrancePosition: new THREE.Vector3(0, 0, -114),
+        entrancePosition: new THREE.Vector3(-15, 0, -143),
       },
     ];
   }
@@ -264,6 +267,9 @@ export class LoungeWorld {
       this.stations.forEach((st) => {
         collisions.registerStation(st.id, st.position.x, st.position.z, st.id === 'wwe-fighters' ? 'cylinder' : 'box');
       });
+      CITY_LANDMARKS.forEach((lm) => {
+        collisions.registerCivicLandmark(lm.x, lm.z, lm.width, lm.height, lm.depth, lm.yaw);
+      });
       this.vehiclePhysics = new VehiclePhysics(this.cars[0].car.group.position, this.cars[0].spec);
       this.playerPhysics = new PlayerPhysics(this.playerPosition);
       this.cars.forEach((c) => this.parkCar(c));
@@ -279,6 +285,7 @@ export class LoungeWorld {
     this.buildWelcomeBillboard();
     this.scene.add(buildRingRoad());
     this.buildGameBuildings();
+    this.buildCityLandmarks();
     this.buildVoxelClouds();
     this.npcManager = new NPCManager(this.scene);
     this.npcManager.onNpcProximityChange = (npc) => {
@@ -958,6 +965,12 @@ export class LoungeWorld {
     gantrySpot2.target = target2;
 
     this.scene.add(gantry);
+  }
+
+  private buildCityLandmarks() {
+    for (const def of CITY_LANDMARKS) {
+      this.scene.add(buildLandmarkMesh(def));
+    }
   }
 
   private buildGameBuildings() {
@@ -2376,6 +2389,22 @@ export class LoungeWorld {
       if (this.onProximityChange) {
         this.onProximityChange(closestStation);
       }
+    }
+
+    let closestLandmark: CityLandmarkDef | null = null;
+    if (!closestStation) {
+      let bestLmDist = 18.0;
+      for (const lm of CITY_LANDMARKS) {
+        const d = Math.hypot(checkPos.x - lm.x, checkPos.z - lm.z);
+        if (d < bestLmDist) {
+          bestLmDist = d;
+          closestLandmark = lm;
+        }
+      }
+    }
+    if (closestLandmark !== this.currentNearbyLandmark) {
+      this.currentNearbyLandmark = closestLandmark;
+      this.onLandmarkChange?.(closestLandmark);
     }
   }
 

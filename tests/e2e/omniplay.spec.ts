@@ -30,11 +30,12 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
       // Desktop Fast Travel dock should be visible
       await expect(page.getByText('Scenic Highway')).toBeVisible();
 
-      // Open & close City Map via [M] key and verify real city map labels
+      // Open & close City Map via [M] key and verify real city map labels + civic landmarks
       await page.keyboard.press('KeyM');
       await expect(page.getByText('IRAYA CITY GPS MAP')).toBeVisible();
       await expect(page.getByText(/Tic-Tac-Toe \(/i)).toBeVisible();
       await expect(page.getByText(/Connect 4 \(/i)).toBeVisible();
+      await expect(page.getByText(/Hospital \(/i)).toBeVisible();
       await page.keyboard.press('Escape');
     } else {
       // Touch devices keep bottom fast-travel strip hidden to avoid control clutter; Map is in the header

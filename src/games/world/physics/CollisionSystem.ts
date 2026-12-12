@@ -1,4 +1,5 @@
 import { isNearRing } from '../RingRoad';
+import { isNearCityLandmark, isNearGameStation } from '../CityLandmarks';
 import RAPIER from '@dimforge/rapier3d-compat';
 import { PhysicsWorld } from './PhysicsWorld';
 
@@ -53,6 +54,23 @@ export class CollisionSystem {
   }
 
   /**
+   * Solid static collider for a civic/commercial landmark building (Hospital, School, Shop, etc.).
+   */
+  public registerCivicLandmark(
+    x: number,
+    z: number,
+    width: number,
+    height: number,
+    depth: number,
+    rotY: number = 0
+  ) {
+    if (!this.physics.isReady) return;
+    const h = Math.max(height + 2.0, 12.0);
+    const body = this.physics.createStaticBox(x, h / 2, z, width + 0.8, h, depth + 0.8, rotY);
+    this.permanentColliders.push(body);
+  }
+
+  /**
    * Registers static colliders for a specific road chunk (buildings, trees, obstacles)
    */
   public registerChunkBuilding(
@@ -66,7 +84,7 @@ export class CollisionSystem {
     rotY: number = 0
   ) {
     if (!this.physics.isReady) return;
-    if (isNearRing(x, z, 2)) return; // nothing solid on the Grand Ring Boulevard
+    if (isNearRing(x, z, 2) || isNearCityLandmark(x, z, 14) || isNearGameStation(x, z, 14)) return;
 
     const key = String(chunkId);
     const body = this.physics.createStaticBox(x, y + height / 2, z, width, height, depth, rotY);
@@ -85,7 +103,7 @@ export class CollisionSystem {
     height: number = 3.2
   ) {
     if (!this.physics.isReady) return;
-    if (isNearRing(x, z, 2)) return; // nothing solid on the Grand Ring Boulevard
+    if (isNearRing(x, z, 2) || isNearCityLandmark(x, z, 14) || isNearGameStation(x, z, 14)) return;
 
     const key = String(chunkId);
     const body = this.physics.createStaticCylinder(x, y + height / 2, z, radius, height);
