@@ -153,6 +153,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
         return;
       }
+      if (e.repeat) return;
       if (e.code === 'KeyE') {
         if (world.currentNearbyStation && world.currentNearbyStation.status === 'Playable') {
           soundEngine.playPlace('X');
@@ -191,6 +192,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
   useEffect(() => {
     worldRef.current?.setPlayerName(playerName);
   }, [playerName]);
+
+  useEffect(() => {
+    worldRef.current?.setInputPaused(isMapOpen);
+  }, [isMapOpen]);
 
   const handleToggleCar = () => {
     if (worldRef.current) {

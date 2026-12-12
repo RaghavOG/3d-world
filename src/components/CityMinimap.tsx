@@ -2,6 +2,8 @@
 
 import React from 'react';
 import { Sun, Moon, Gauge } from 'lucide-react';
+import { CITY_LANDMARKS, GAME_STATION_COORDS } from '@/games/world/CityLandmarks';
+import { RING } from '@/games/world/RingRoad';
 
 interface CityMinimapProps {
   playerPos: { x: number; z: number };
@@ -43,19 +45,24 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   const toPercentX = (x: number) => 50 + ((x - playerPos.x) / radarSpan) * 100;
   const toPercentZ = (z: number) => 50 + ((z - playerPos.z) / radarSpan) * 100;
 
-  const roadLinesX = [-120, 0, 40, 200];
-  const roadLinesZ = [-120, 0, 40, 200];
+  const roadLinesX = [-280, -120, 40, 200, 360];
+  const roadLinesZ = [-280, -120, 40, 200, 360];
 
-  const buildings = [
-    { x: 0, z: -85, icon: '🥊', color: '#f43f5e', title: 'WWE' },
-    { x: -75, z: -35, icon: '❌', color: '#00f0ff', title: 'Arcade' },
-    { x: 75, z: -35, icon: '🔴', color: '#f43f5e', title: 'Connect 4' },
-    { x: -75, z: 45, icon: '♟️', color: '#f59e0b', title: 'Chess' },
-    { x: -35, z: -80, icon: '🧱', color: '#10b981', title: 'Stacker' },
-    { x: 35, z: -80, icon: '🏒', color: '#38bdf8', title: 'Hockey' },
-    { x: 75, z: 45, icon: '🎳', color: '#a855f7', title: 'Bowling' },
-    { x: 0, z: -125, icon: '🎱', color: '#059669', title: 'Billiards' },
-  ];
+  const STATION_ICONS: Record<string, string> = {
+    'wwe-fighters': '🥊',
+    'tictactoe-3d': '❌',
+    'connect4-3d': '🔴',
+    'chess-3d': '♟️',
+    'tower-stacker': '🧱',
+    'air-hockey': '🏒',
+    bowling: '🎳',
+    'pool-8ball': '🎱',
+  };
+  const buildings = GAME_STATION_COORDS.map((st) => ({
+    x: st.x,
+    z: st.z,
+    icon: STATION_ICONS[st.id] || '🎮',
+  }));
 
   const kmh = Math.round(Math.abs(speed) * 3.6);
 
@@ -153,6 +160,33 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
             className="absolute left-0 right-0 h-[6%] -translate-y-1/2 bg-slate-700/55 pointer-events-none"
           />
         ))}
+
+        {/* Grand Ring Boulevard Ring Segment on Radar */}
+        <div
+          style={{
+            left: `${toPercentX(RING.cx)}%`,
+            top: `${toPercentZ(RING.cz)}%`,
+            width: `${(RING.radius * 2 / radarSpan) * 100}%`,
+            height: `${(RING.radius * 2 / radarSpan) * 100}%`,
+          }}
+          className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-slate-700/65 pointer-events-none"
+        />
+
+        {/* Civic Landmarks (Hospital, School, Shops, etc.) */}
+        {CITY_LANDMARKS.map((lm) => {
+          const px = toPercentX(lm.x);
+          const pz = toPercentZ(lm.z);
+          if (px < -10 || px > 110 || pz < -10 || pz > 110) return null;
+          return (
+            <div
+              key={lm.id}
+              style={{ left: `${px}%`, top: `${pz}%` }}
+              className="absolute -translate-x-1/2 -translate-y-1/2 text-[8px] sm:text-[9px] opacity-85 drop-shadow pointer-events-none"
+            >
+              {lm.icon}
+            </div>
+          );
+        })}
 
         {/* Building Pins */}
         {buildings.map((b, i) => {

@@ -105,6 +105,7 @@ export class LoungeWorld {
     jump: false,
     handbrake: false,
   };
+  public inputPaused = false;
   public virtualJoystick = { x: 0, y: 0 };
 
   // Stations & Proximity
@@ -1593,8 +1594,21 @@ export class LoungeWorld {
     this.activeCameraPointerId = null;
   };
 
+  public setInputPaused(paused: boolean) {
+    this.inputPaused = paused;
+    if (paused) {
+      this.onBlur();
+    }
+  }
+
   private onKeyDown = (e: KeyboardEvent) => {
-    if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
+    const target = e.target as HTMLElement | null;
+    if (
+      this.inputPaused ||
+      target instanceof HTMLInputElement ||
+      target instanceof HTMLTextAreaElement ||
+      target?.isContentEditable
+    ) {
       return;
     }
     if (e.ctrlKey || e.metaKey || e.altKey) {
@@ -1607,10 +1621,12 @@ export class LoungeWorld {
       return;
     }
     if (e.code === 'KeyT' || key === 't') {
+      if (e.repeat) return;
       this.toggleDayNight();
       return;
     }
     if ((e.code === 'KeyC' || key === 'c') && this.isDriving) {
+      if (e.repeat) return;
       this.isAutodrive = !this.isAutodrive;
       if (!this.isAutodrive) {
         this.activeAutodriveLane = null;
@@ -1621,6 +1637,7 @@ export class LoungeWorld {
       return;
     }
     if (e.code === 'Tab') {
+      if (e.repeat) return;
       const spec = this.rivalManager?.getSpectatedCameraTarget();
       if (spec) {
         e.preventDefault();
@@ -1633,12 +1650,18 @@ export class LoungeWorld {
       }
     }
     if ((e.code === 'KeyK' || e.code === 'KeyJ') && !this.isDriving) {
+      if (e.repeat) return;
       this.triggerPlayerSpar(e.code === 'KeyK' ? 'kick' : 'punch');
       return;
     }
     if ((e.code === 'KeyR' || key === 'r') && this.isDriving) {
+      if (e.repeat) return;
       this.resetCarToRoad();
       return;
+    }
+
+    if (['Space', 'ArrowUp', 'ArrowDown', 'ArrowLeft', 'ArrowRight'].includes(e.code)) {
+      e.preventDefault();
     }
 
     if (e.code === 'KeyW' || e.code === 'ArrowUp' || key === 'w') {
@@ -1726,6 +1749,10 @@ export class LoungeWorld {
     if (!station) return;
 
     soundEngine.playPlace('X');
+    this.isAutodrive = false;
+    this.activeAutodriveLane = null;
+    this.autodriveTarget = null;
+    this.autodriveTargetLabel = null;
     const landingPos = station.entrancePosition
       ? (station.id === 'wwe-fighters'
           ? station.entrancePosition.clone().add(new THREE.Vector3(0, 0, 3.5)) // 3.5m in front of red portal
@@ -1746,11 +1773,17 @@ export class LoungeWorld {
       }
     }
 
+    this.chunkManager.updatePlayerPosition(landingPos.x, landingPos.z, 0, 0);
+    this.chunkManager.processChunkQueue();
     this.checkProximity();
   }
 
   public teleportToPosition(x: number, y: number, z: number) {
     soundEngine.playPlace('X');
+    this.isAutodrive = false;
+    this.activeAutodriveLane = null;
+    this.autodriveTarget = null;
+    this.autodriveTargetLabel = null;
     const landingPos = new THREE.Vector3(x, 0, z);
     if (this.isDriving) {
       this.playerCar.group.position.copy(landingPos);
@@ -1765,6 +1798,8 @@ export class LoungeWorld {
         this.playerPhysics.setPosition(landingPos.x, landingPos.y, landingPos.z);
       }
     }
+    this.chunkManager.updatePlayerPosition(landingPos.x, landingPos.z, 0, 0);
+    this.chunkManager.processChunkQueue();
     this.checkProximity();
   }
 

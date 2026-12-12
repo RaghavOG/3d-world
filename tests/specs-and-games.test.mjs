@@ -158,6 +158,11 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
     const enterMatch = worldSource.match(/carEnterRange\s*=\s*([\d.]+)/);
     assert.ok(enterMatch && Number(enterMatch[1]) <= 3.5, 'carEnterRange must require standing right next to a car');
     assert.ok(worldSource.includes('clampCameraAgainstBuildings'), 'Camera must raycast against static buildings');
+    assert.ok(worldSource.includes('setInputPaused'), 'World must support pausing keybinds while overlays are open');
+    assert.ok(worldSource.includes("['Space', 'ArrowUp'"), 'World must prevent default button activation on Space/Arrows');
+
+    const minimapSource = readFileSync(new URL('../src/components/CityMinimap.tsx', import.meta.url), 'utf8');
+    assert.ok(minimapSource.includes('CITY_LANDMARKS') && minimapSource.includes('GAME_STATION_COORDS'), 'Minimap must render real civic landmarks and aligned station coords');
 
     const wweSource = readFileSync(new URL('../src/games/wwe/WWEFighter3D.ts', import.meta.url), 'utf8');
     assert.ok(wweSource.includes('uppercut') && wweSource.includes("play('taunt'"), 'WWE must support 3-hit uppercut combo and entrance taunt');
