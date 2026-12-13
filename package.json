@@ -13,7 +13,8 @@
     "verify": "npm run build && npm test && npm run test:e2e",
     "mcp": "node mcp/iraya-mcp.mjs",
     "db:push": "prisma db push",
-    "db:generate": "prisma generate"
+    "db:generate": "prisma generate",
+    "postinstall": "prisma generate"
   },
   "dependencies": {
     "@dimforge/rapier3d-compat": "^0.21.0",

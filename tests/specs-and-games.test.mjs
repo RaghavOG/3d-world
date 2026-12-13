@@ -171,6 +171,9 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
     assert.ok(physSource.includes('refillNitro') && physSource.includes('nitroFuel'), 'VehiclePhysics must track rechargeable nitroFuel');
     assert.ok(worldSource.includes('triggerLandmarkService') && worldSource.includes('swapPlayerCarSpec'), 'LoungeWorld must support landmark services and 7-car garage swap');
 
+    const mcpBridgeRouteSource = readFileSync(new URL('../src/app/api/mcp-bridge/route.ts', import.meta.url), 'utf8');
+    assert.ok(mcpBridgeRouteSource.includes('prisma.gameSession') && mcpBridgeRouteSource.includes('hasRemoteDb'), 'MCP bridge must persist state/commands in Postgres when DATABASE_URL is configured');
+
     const wweSource = readFileSync(new URL('../src/games/wwe/WWEFighter3D.ts', import.meta.url), 'utf8');
     assert.ok(wweSource.includes('uppercut') && wweSource.includes("play('taunt'"), 'WWE must support 3-hit uppercut combo and entrance taunt');
 
