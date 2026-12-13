@@ -2,9 +2,12 @@ import { test, expect, Page } from '@playwright/test';
 
 async function dismissNameModalIfVisible(page: Page) {
   const skipBtn = page.getByRole('button', { name: /skip/i }).first();
-  if (await skipBtn.isVisible({ timeout: 8000 }).catch(() => false)) {
+  try {
+    await skipBtn.waitFor({ state: 'visible', timeout: 3000 });
     await skipBtn.click();
-    await expect(skipBtn).toBeHidden({ timeout: 4000 }).catch(() => {});
+    await expect(skipBtn).toBeHidden({ timeout: 4000 });
+  } catch {
+    // Modal not displayed
   }
 }
 
@@ -106,6 +109,30 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
 
     await page.goto('/');
     await dismissNameModalIfVisible(page);
+
+    // VirtualJoystick base & thumb knob must start centered (within 2px) and clamp inside bounds on drag
+    const joystickBase = page.getByTestId('virtual-joystick');
+    const joystickKnob = page.getByTestId('virtual-joystick-knob');
+    await expect(joystickBase).toBeVisible();
+    await expect(joystickKnob).toBeVisible();
+    const baseBox = await joystickBase.boundingBox();
+    const restKnobBox = await joystickKnob.boundingBox();
+    expect(baseBox).not.toBeNull();
+    expect(restKnobBox).not.toBeNull();
+    const baseCx = baseBox!.x + baseBox!.width / 2;
+    const baseCy = baseBox!.y + baseBox!.height / 2;
+    expect(Math.abs(restKnobBox!.x + restKnobBox!.width / 2 - baseCx)).toBeLessThanOrEqual(2.5);
+    expect(Math.abs(restKnobBox!.y + restKnobBox!.height / 2 - baseCy)).toBeLessThanOrEqual(2.5);
+
+    await joystickBase.dispatchEvent('pointerdown', { pointerId: 33, clientX: baseCx, clientY: baseCy, pointerType: 'touch' });
+    await joystickBase.dispatchEvent('pointermove', { pointerId: 33, clientX: baseCx + 90, clientY: baseCy, pointerType: 'touch' });
+    const draggedKnobBox = await joystickKnob.boundingBox();
+    const dragOffset = Math.hypot(
+      draggedKnobBox!.x + draggedKnobBox!.width / 2 - baseCx,
+      draggedKnobBox!.y + draggedKnobBox!.height / 2 - baseCy
+    );
+    expect(dragOffset + draggedKnobBox!.width / 2).toBeLessThanOrEqual(baseBox!.width / 2 + 2.5);
+    await joystickBase.dispatchEvent('pointerup', { pointerId: 33, clientX: baseCx + 90, clientY: baseCy, pointerType: 'touch' });
 
     // On-foot touch controls: VirtualJoystick + WALK/RUN toggle + JUMP button
     const walkRunBtn = page.getByRole('button', { name: /WALK|RUN/i });

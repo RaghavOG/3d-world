@@ -33,9 +33,15 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
     updateKnob(e.clientX, e.clientY);
   };
 
+  const resetJoystick = () => {
+    pointerIdRef.current = null;
+    setActive(false);
+    setKnobPos({ x: 0, y: 0 });
+    onMove({ x: 0, y: 0 });
+  };
+
   const handlePointerUp = (e: React.PointerEvent) => {
     if (pointerIdRef.current !== e.pointerId) return;
-    pointerIdRef.current = null;
     try {
       if (e.currentTarget.hasPointerCapture?.(e.pointerId)) {
         e.currentTarget.releasePointerCapture?.(e.pointerId);
@@ -43,9 +49,13 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
     } catch {
       // Ignore synthetic/expired pointer capture errors
     }
-    setActive(false);
-    setKnobPos({ x: 0, y: 0 });
-    onMove({ x: 0, y: 0 });
+    resetJoystick();
+  };
+
+  const handleLostCapture = () => {
+    if (pointerIdRef.current !== null) {
+      resetJoystick();
+    }
   };
 
   const updateKnob = (clientX: number, clientY: number) => {
@@ -80,15 +90,17 @@ export const VirtualJoystick: React.FC<VirtualJoystickProps> = ({ onMove }) => {
       onPointerMove={handlePointerMove}
       onPointerUp={handlePointerUp}
       onPointerCancel={handlePointerUp}
+      onLostPointerCapture={handleLostCapture}
       className="relative w-24 h-24 sm:w-28 sm:h-28 rounded-full bg-white/10 backdrop-blur-md border border-white/20 shadow-2xl flex items-center justify-center touch-none select-none active:bg-white/15 transition-colors pointer-events-auto"
     >
-      {/* Outer guiding ring */}
-      <div className="w-16 h-16 sm:w-20 sm:h-20 rounded-full border border-white/10 pointer-events-none" />
+      {/* Centered inner guiding ring (absolute so it never shifts the thumb knob sideways in flex!) */}
+      <div className="absolute inset-3 sm:inset-4 rounded-full border border-white/15 pointer-events-none" />
 
       {/* Dynamic Thumb Knob */}
       <div
+        data-testid="virtual-joystick-knob"
         style={{
-          transform: `translate(${knobPos.x}px, ${knobPos.y}px)`,
+          transform: `translate3d(${knobPos.x}px, ${knobPos.y}px, 0)`,
         }}
         className={`w-10 h-10 sm:w-12 sm:h-12 rounded-full shadow-lg will-change-transform pointer-events-none flex items-center justify-center ${
           active

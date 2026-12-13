@@ -1,0 +1,11 @@
+{
+  "mcpServers": {
+    "iraya-3d": {
+      "command": "node",
+      "args": ["mcp/iraya-mcp.mjs"],
+      "env": {
+        "IRAYA_URL": "https://iraya.raghavsingla.tech"
+      }
+    }
+  }
+}

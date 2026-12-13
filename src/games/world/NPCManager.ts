@@ -363,6 +363,82 @@ export class NPCManager {
   }
 
   /**
+   * Slapstick melee strike against roaming dummy citizens or city NPCs:
+   * launches citizens backward with a tumble arc before they scramble away!
+   */
+  public hitNearestDummy(
+    playerPos: THREE.Vector3,
+    playerYaw: number,
+    kind: 'punch' | 'kick'
+  ): { hit: boolean; label?: string; reaction?: string; dx?: number; dz?: number } {
+    const reach = kind === 'kick' ? 4.0 : 3.4;
+    const fwdX = -Math.sin(playerYaw);
+    const fwdZ = -Math.cos(playerYaw);
+
+    let bestCitizen: RoamingCitizen | null = null;
+    let bestScore = Infinity;
+
+    for (const c of this.citizens) {
+      const dx = c.position.x - playerPos.x;
+      const dz = c.position.z - playerPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d > reach) continue;
+      const dot = d > 0.05 ? (dx * fwdX + dz * fwdZ) / d : 1;
+      const score = d - Math.max(0, dot) * 0.9;
+      if (score < bestScore) {
+        bestScore = score;
+        bestCitizen = c;
+      }
+    }
+
+    if (bestCitizen) {
+      const dx = bestCitizen.position.x - playerPos.x;
+      const dz = bestCitizen.position.z - playerPos.z;
+      const len = Math.max(0.05, Math.hypot(dx, dz));
+      const nx = dx / len;
+      const nz = dz / len;
+
+      const knockSpeed = kind === 'kick' ? 8.8 : 5.4;
+      bestCitizen.ejectVel = new THREE.Vector3(nx * knockSpeed, 0, nz * knockSpeed);
+      bestCitizen.state = 'ejected';
+      bestCitizen.stateTimer = kind === 'kick' ? 0.78 : 0.55;
+      bestCitizen.role = 'ejected-driver';
+      bestCitizen.speed = 5.4;
+      bestCitizen.target = new THREE.Vector3(
+        bestCitizen.position.x + nx * 36,
+        0,
+        bestCitizen.position.z + nz * 36
+      );
+      bestCitizen.avatar.play(kind === 'kick' ? 'hit_heavy' : 'hit', 1.1);
+
+      const reaction =
+        kind === 'kick'
+          ? '🦵 Booted dummy citizen across the sidewalk!'
+          : '🥊 Booped dummy citizen — watch them scatter!';
+      return { hit: true, label: bestCitizen.role, reaction, dx, dz };
+    }
+
+    // Fallback: playfully poke stationary city NPCs without moving them from their post
+    for (const npc of this.npcs) {
+      const dx = npc.position.x - playerPos.x;
+      const dz = npc.position.z - playerPos.z;
+      const d = Math.hypot(dx, dz);
+      if (d <= 3.2) {
+        npc.avatar.play(kind === 'kick' ? 'hit_heavy' : 'hit', 1.0);
+        return {
+          hit: true,
+          label: npc.name,
+          reaction: `${npc.name}: "Hey! Watch the shades! 😅"`,
+          dx,
+          dz,
+        };
+      }
+    }
+
+    return { hit: false };
+  }
+
+  /**
    * Picks a random sidewalk / plaza waypoint near a given anchor position
    */
   private pickSidewalkPoint(near: THREE.Vector3, minDist = 14, maxDist = 72): THREE.Vector3 {

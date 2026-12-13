@@ -166,6 +166,7 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
 
     const npcSource = readFileSync(new URL('../src/games/world/NPCManager.ts', import.meta.url), 'utf8');
     assert.ok(npcSource.includes('doctor-maya') && npcSource.includes('mechanic-rocco') && npcSource.includes('barista-sam') && npcSource.includes('tech-bolt'), 'District NPCs must be staffed outside Hospital, Garage, Cafe, and EV station');
+    assert.ok(npcSource.includes('hitNearestDummy') && worldSource.includes('hitNearestDummy'), 'On-foot punch/kick must interact playfully with roaming citizens and NPCs');
 
     const physSource = readFileSync(new URL('../src/games/world/physics/VehiclePhysics.ts', import.meta.url), 'utf8');
     assert.ok(physSource.includes('refillNitro') && physSource.includes('nitroFuel'), 'VehiclePhysics must track rechargeable nitroFuel');

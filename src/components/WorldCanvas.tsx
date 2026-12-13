@@ -609,8 +609,28 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
               </div>
             ) : (
               <div className="flex flex-col items-end gap-2">
-                {/* Mobile Run / Sprint Toggle + Jump */}
+                {/* Mobile Punch / Kick + Run / Sprint Toggle + Jump */}
                 <div className="flex items-center gap-1.5">
+                  <button
+                    type="button"
+                    aria-label="Punch"
+                    onClick={() => worldRef.current?.triggerPlayerSpar('punch')}
+                    className="w-10 h-10 rounded-full bg-rose-500/85 active:bg-rose-400 text-white font-black text-xs flex items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none touch-none"
+                    title="Punch nearby dummy or rival [J]"
+                  >
+                    <span>🥊</span>
+                  </button>
+
+                  <button
+                    type="button"
+                    aria-label="Kick"
+                    onClick={() => worldRef.current?.triggerPlayerSpar('kick')}
+                    className="w-10 h-10 rounded-full bg-orange-500/85 active:bg-orange-400 text-white font-black text-xs flex items-center justify-center shadow-xl border border-white/40 active:scale-90 select-none touch-none"
+                    title="Kick nearby dummy or rival [K]"
+                  >
+                    <span>🦵</span>
+                  </button>
+
                   <button
                     type="button"
                     onClick={() => {
@@ -771,7 +791,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
             ) : (
               <>
                 <Footprints className="w-3.5 h-3.5 text-cyan-400" />
-                <span><b>W A S D:</b> Walk • <b>Shift:</b> Run • <b>Space:</b> Jump • <b>F:</b> Drive / Hijack Road Car • <b>M:</b> City Map & Hubs • <b>T:</b> Day/Night</span>
+                <span><b>W A S D:</b> Walk • <b>Shift:</b> Run • <b>Space:</b> Jump • <b>J/K:</b> Punch/Kick • <b>F:</b> Drive/Hijack • <b>M:</b> Map • <b>T:</b> Day/Night</span>
               </>
             )}
           </div>

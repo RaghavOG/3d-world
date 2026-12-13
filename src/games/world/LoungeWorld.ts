@@ -1524,13 +1524,32 @@ export class LoungeWorld {
     this.isAutodrive = false;
   }
 
-  /** Lets the player throw a kick/punch against any nearby on-foot AI Rival */
-  public triggerPlayerSpar(kind: 'punch' | 'kick' = 'kick'): { hit: boolean; rivalName?: string; ko?: boolean } {
-    if (this.isDriving || this.hijackAnim || !this.rivalManager) return { hit: false };
+  /** Lets the player throw a kick/punch against any nearby on-foot AI Rival or local dummy citizen */
+  public triggerPlayerSpar(kind: 'punch' | 'kick' = 'kick'): { hit: boolean; rivalName?: string; ko?: boolean; label?: string } {
+    if (this.isDriving || this.hijackAnim) return { hit: false };
     this.avatar.play(kind === 'kick' ? 'kick' : 'cross', 1.2);
     if (kind === 'kick') soundEngine.playTehelkaKick();
     else soundEngine.playPunchWhoosh();
-    return this.rivalManager.playerStrikeNearestRival(this.playerPosition, this.yaw);
+
+    const rivalRes = this.rivalManager
+      ? this.rivalManager.playerStrikeNearestRival(this.playerPosition, this.yaw)
+      : { hit: false };
+    if (rivalRes.hit) return rivalRes;
+
+    if (this.npcManager) {
+      const dummyRes = this.npcManager.hitNearestDummy(this.playerPosition, this.yaw, kind);
+      if (dummyRes.hit) {
+        if (typeof dummyRes.dx === 'number' && typeof dummyRes.dz === 'number') {
+          this.avatar.group.rotation.y = Math.atan2(dummyRes.dx, dummyRes.dz);
+        }
+        if (kind === 'kick') soundEngine.playKickHit();
+        else soundEngine.playPunchHit();
+        if (dummyRes.reaction) this.onHintMessage?.(dummyRes.reaction);
+        return { hit: true, label: dummyRes.label };
+      }
+    }
+
+    return { hit: false };
   }
 
   /** Applies custom metallic paint & matching neon underglow to the active car */

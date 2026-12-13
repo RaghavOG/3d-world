@@ -2,9 +2,12 @@ import { test, expect, Page } from '@playwright/test';
 
 async function dismissNameModal(page: Page) {
   const skipBtn = page.getByRole('button', { name: /skip/i }).first();
-  if (await skipBtn.isVisible({ timeout: 8000 }).catch(() => false)) {
+  try {
+    await skipBtn.waitFor({ state: 'visible', timeout: 3000 });
     await skipBtn.click();
-    await expect(skipBtn).toBeHidden({ timeout: 4000 }).catch(() => {});
+    await expect(skipBtn).toBeHidden({ timeout: 4000 });
+  } catch {
+    // Modal not displayed
   }
 }
 
