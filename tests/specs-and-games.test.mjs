@@ -174,6 +174,17 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
 
     const mcpBridgeRouteSource = readFileSync(new URL('../src/app/api/mcp-bridge/route.ts', import.meta.url), 'utf8');
     assert.ok(mcpBridgeRouteSource.includes('prisma.gameSession') && mcpBridgeRouteSource.includes('hasRemoteDb'), 'MCP bridge must persist state/commands in Postgres when DATABASE_URL is configured');
+    assert.ok(mcpBridgeRouteSource.includes("shot') !== '0'") && mcpBridgeRouteSource.includes('mcp:shot'), 'MCP bridge must separate screenshots from light telemetry for v2 ?shot=0');
+
+    const v2Res = spawnSync(process.execPath, ['mcp/iraya-mcp-v2.mjs'], {
+      input,
+      encoding: 'utf8',
+    });
+    assert.equal(v2Res.status, 0, `MCP v2 exited with ${v2Res.status}: ${v2Res.stderr}`);
+    const v2Lines = v2Res.stdout.trim().split('\n').map((l) => JSON.parse(l));
+    assert.equal(v2Lines[0].result.serverInfo.name, 'iraya-3d-mcp-v2');
+    const v2ToolNames = v2Lines[1].result.tools.map((t) => t.name);
+    assert.ok(v2ToolNames.includes('get_world_numbers') && v2ToolNames.includes('get_radar_map') && v2ToolNames.includes('landmark_service'));
 
     const wweSource = readFileSync(new URL('../src/games/wwe/WWEFighter3D.ts', import.meta.url), 'utf8');
     assert.ok(wweSource.includes('uppercut') && wweSource.includes("play('taunt'"), 'WWE must support 3-hit uppercut combo and entrance taunt');

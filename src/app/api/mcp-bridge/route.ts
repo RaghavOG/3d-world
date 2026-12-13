@@ -163,6 +163,7 @@ export async function GET(req: Request) {
         captureRequested: prevCapture,
       });
 
+      const wantShot = searchParams.get('shot') !== '0';
       const stateRow = await prisma.gameSession.findFirst({
         where: { userId, gameId: 'mcp:state' },
         select: { gameState: true },
@@ -172,6 +173,15 @@ export async function GET(req: Request) {
         screenshotBase64?: string | null;
         updatedAt?: number;
       };
+      let screenshotBase64: string | null = null;
+      if (wantShot) {
+        const shotRow = await prisma.gameSession.findFirst({
+          where: { userId, gameId: 'mcp:shot' },
+          select: { gameState: true },
+        });
+        const shotData = (shotRow?.gameState || {}) as { screenshotBase64?: string | null };
+        screenshotBase64 = shotData.screenshotBase64 || snap.screenshotBase64 || null;
+      }
       const updatedAt = Number(snap.updatedAt || 0);
       const cmdId = searchParams.get('cmdId');
       let commandResult: { ok: boolean; message: string; at: number } | null = null;
@@ -189,7 +199,7 @@ export async function GET(req: Request) {
         connected: Date.now() - updatedAt < 7000,
         updatedAt,
         state: snap.state || null,
-        screenshotBase64: snap.screenshotBase64 || null,
+        screenshotBase64,
         commandResult,
       });
     } catch {
@@ -209,13 +219,14 @@ export async function GET(req: Request) {
   }
 
   // role === 'agent'
+  const wantShot = searchParams.get('shot') !== '0';
   store.agentActiveUntil = Date.now() + 30_000;
   const cmdId = searchParams.get('cmdId');
   return NextResponse.json({
     connected: Date.now() - store.updatedAt < 5000,
     updatedAt: store.updatedAt,
     state: store.state,
-    screenshotBase64: store.screenshotBase64,
+    screenshotBase64: wantShot ? store.screenshotBase64 : null,
     commandResult: cmdId ? store.results[cmdId] || null : null,
   });
 }
@@ -230,28 +241,33 @@ export async function POST(req: Request) {
     if (userId) {
       try {
         if (role === 'browser') {
-          const prevRow = await prisma.gameSession.findFirst({
-            where: { userId, gameId: 'mcp:state' },
-            select: { gameState: true },
-          });
-          const prev = (prevRow?.gameState || {}) as {
-            state?: Record<string, unknown> | null;
-            screenshotBase64?: string | null;
-          };
           const nextState =
             body.state && typeof body.state === 'object'
               ? (body.state as Record<string, unknown>)
-              : prev.state || null;
-          const nextShot =
-            typeof body.screenshotBase64 === 'string' && body.screenshotBase64.length > 0
-              ? body.screenshotBase64
-              : prev.screenshotBase64 || null;
+              : null;
+          if (nextState) {
+            await upsertSingletonSession(userId, 'mcp:state', {
+              state: nextState,
+              updatedAt: Date.now(),
+            });
+          } else {
+            const prevRow = await prisma.gameSession.findFirst({
+              where: { userId, gameId: 'mcp:state' },
+              select: { gameState: true },
+            });
+            const prev = (prevRow?.gameState || {}) as { state?: Record<string, unknown> | null };
+            await upsertSingletonSession(userId, 'mcp:state', {
+              state: prev.state || null,
+              updatedAt: Date.now(),
+            });
+          }
 
-          await upsertSingletonSession(userId, 'mcp:state', {
-            state: nextState,
-            screenshotBase64: nextShot,
-            updatedAt: Date.now(),
-          });
+          if (typeof body.screenshotBase64 === 'string' && body.screenshotBase64.length > 0) {
+            await upsertSingletonSession(userId, 'mcp:shot', {
+              screenshotBase64: body.screenshotBase64,
+              updatedAt: Date.now(),
+            });
+          }
 
           if (Array.isArray(body.acks)) {
             for (const ack of body.acks as Array<{ id: string; ok: boolean; message: string }>) {

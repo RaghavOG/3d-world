@@ -12,6 +12,7 @@
     "test:e2e": "playwright test",
     "verify": "npm run build && npm test && npm run test:e2e",
     "mcp": "node mcp/iraya-mcp.mjs",
+    "mcp:v2": "node mcp/iraya-mcp-v2.mjs",
     "db:push": "prisma db push",
     "db:generate": "prisma generate",
     "postinstall": "prisma generate"

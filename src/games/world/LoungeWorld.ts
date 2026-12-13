@@ -1598,6 +1598,17 @@ export class LoungeWorld {
     return true;
   }
 
+  /** Returns lightweight civic landmark metadata for HUD/MCP telemetry without importing Three.js into shell bundles. */
+  public getLandmarkSummary() {
+    return CITY_LANDMARKS.map((lm) => ({
+      id: lm.id,
+      name: lm.shortLabel,
+      category: lm.category,
+      x: lm.x,
+      z: lm.z,
+    }));
+  }
+
   /** Triggers an interactive service at the given (or nearest) civic landmark or NPC */
   public triggerLandmarkService(landmarkId?: string): { ok: boolean; message: string } {
     const id =

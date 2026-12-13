@@ -67,6 +67,13 @@ export const MCP_TOOLS_CATALOG: McpToolDoc[] = [
     summary: 'Launch or exit 3D arenas and execute Tic-Tac-Toe moves, Connect 4 drops, WWE strikes/combos, or play_full_turn.',
     examplePayload: { action: 'launch', gameId: 'connect4-3d' },
   },
+  {
+    name: 'landmark_service (v2)',
+    bridgeType: 'landmark_service',
+    category: 'High-Level Goals',
+    summary: 'MCP v2 (?shot=0 numbers-only mode): swap any of 7 cars, apply custom paint/underglow, refill nitro EV, heal/espresso boost, or punch/kick dummy citizens.',
+    examplePayload: { specId: 'venom-x1', paintHex: 0x06b6d4 },
+  },
 ];
 
 export const MCP_CLIENT_CONFIG_SNIPPET = `{
@@ -74,9 +81,12 @@ export const MCP_CLIENT_CONFIG_SNIPPET = `{
     "iraya-3d": {
       "command": "node",
       "args": ["mcp/iraya-mcp.mjs"],
-      "env": {
-        "IRAYA_URL": "http://localhost:3001"
-      }
+      "env": { "IRAYA_URL": "http://localhost:3001" }
+    },
+    "iraya-3d-v2": {
+      "command": "node",
+      "args": ["mcp/iraya-mcp-v2.mjs"],
+      "env": { "IRAYA_URL": "https://iraya.raghavsingla.tech" }
     }
   }
 }`;

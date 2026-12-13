@@ -6,6 +6,13 @@
       "env": {
         "IRAYA_URL": "https://iraya.raghavsingla.tech"
       }
+    },
+    "iraya-3d-v2": {
+      "command": "node",
+      "args": ["mcp/iraya-mcp-v2.mjs"],
+      "env": {
+        "IRAYA_URL": "https://iraya.raghavsingla.tech"
+      }
     }
   }
 }

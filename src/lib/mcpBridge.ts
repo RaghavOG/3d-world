@@ -155,6 +155,13 @@ class McpBrowserBridge {
             z: +w.playerPosition.z.toFixed(2),
           },
           playerHealth: Math.round(w.playerHealth),
+          nitroFuel: w.vehiclePhysics ? Math.round(w.vehiclePhysics.nitroFuel) : 100,
+          staminaBoostSec: +w.staminaBoostTimer.toFixed(1),
+          activeCar: {
+            id: w.activeSpec?.id || 'roadster-gt',
+            name: w.activeSpec?.name || 'Apex Roadster',
+            paintHex: w.playerCar?.currentAccentTint ?? null,
+          },
           mapYawRad: +w.getMapYaw().toFixed(3),
           isDriving: w.isDriving,
           isAutodrive: w.isAutodrive,
@@ -179,9 +186,39 @@ class McpBrowserBridge {
           nearbyStation: w.currentNearbyStation
             ? { id: w.currentNearbyStation.id, title: w.currentNearbyStation.title, status: w.currentNearbyStation.status }
             : null,
+          nearbyLandmark: w.currentNearbyLandmark
+            ? {
+                id: w.currentNearbyLandmark.id,
+                name: w.currentNearbyLandmark.name,
+                category: w.currentNearbyLandmark.category,
+                x: w.currentNearbyLandmark.x,
+                z: w.currentNearbyLandmark.z,
+              }
+            : null,
           nearbyNpc: w.npcManager?.currentNearbyNpc
             ? { name: w.npcManager.currentNearbyNpc.name, dialogue: w.npcManager.currentNearbyNpc.dialogue }
             : null,
+          nearestParkedCars: w.cars
+            .filter((c) => !(w.isDriving && c.car === w.playerCar))
+            .map((c) => ({
+              id: c.spec.id,
+              name: c.spec.name,
+              x: +c.car.group.position.x.toFixed(1),
+              z: +c.car.group.position.z.toFixed(1),
+              distM: Math.round((activePos ?? w.playerPosition).distanceTo(c.car.group.position)),
+            }))
+            .sort((a, b) => a.distM - b.distM)
+            .slice(0, 4),
+          nearbyCitizens: (w.npcManager?.citizens || [])
+            .map((c) => ({
+              role: c.role,
+              state: c.state,
+              x: +c.position.x.toFixed(1),
+              z: +c.position.z.toFixed(1),
+              distM: Math.round((activePos ?? w.playerPosition).distanceTo(c.position)),
+            }))
+            .sort((a, b) => a.distM - b.distM)
+            .slice(0, 6),
           trafficVehicles: (w.trafficManager?.vehicles || [])
             .filter((v) => !v.isDespawned)
             .slice(0, 10)
@@ -195,6 +232,9 @@ class McpBrowserBridge {
           rivals: w.rivalManager?.getAllSnapshots() || [],
           spectatingRivalId: w.rivalManager?.spectatedRivalId || null,
           activeRace: activePos ? w.rivalManager?.getRaceSnapshot(activePos) || null : null,
+          roadAxes: [-280, -120, 40, 200, 360],
+          ringRoad: { cx: 40, cz: 40, radius: 260 },
+          landmarks: w.getLandmarkSummary(),
           stations: w.stations.map((s) => ({
             id: s.id,
             title: s.title,
@@ -290,7 +330,7 @@ class McpBrowserBridge {
       if (!w) return { ok: false, message: 'World not active' };
       if (typeof p.stationId === 'string') {
         if (p.stationId === 'highway') {
-          w.teleportToPosition(0, 0, 160);
+          w.teleportToPosition(47.2, 0, 145);
           return { ok: true, message: 'Teleported to Scenic Highway' };
         }
         w.teleportTo(p.stationId as GameId);
@@ -527,6 +567,26 @@ class McpBrowserBridge {
       }
 
       return { ok: false, message: `Unknown rival_agent action: ${action}` };
+    }
+
+    if (type === 'landmark_service') {
+      if (!w) return { ok: false, message: 'World not active' };
+      if (typeof p.specId === 'string') {
+        const ok = w.swapPlayerCarSpec(p.specId);
+        return { ok, message: ok ? `Swapped vehicle to ${p.specId}` : `Unknown car specId: ${p.specId}` };
+      }
+      if (typeof p.paintHex === 'number') {
+        const ok = w.customizePlayerCarPaint(p.paintHex);
+        return { ok, message: ok ? `Applied custom paint 0x${p.paintHex.toString(16)}` : 'No vehicle active' };
+      }
+      if (p.dummyAction === 'punch' || p.dummyAction === 'kick') {
+        const res = w.triggerPlayerSpar(p.dummyAction);
+        return { ok: true, message: res.hit ? `Struck ${res.rivalName || res.label || 'target'}` : 'Swung strike in air' };
+      }
+      if (typeof p.landmarkId === 'string') {
+        return w.triggerLandmarkService(p.landmarkId);
+      }
+      return w.triggerLandmarkService();
     }
 
     return { ok: false, message: `Unknown command: ${type}` };
