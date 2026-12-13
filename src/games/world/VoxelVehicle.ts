@@ -33,6 +33,7 @@ export class VoxelVehicle {
   private underglowMesh!: THREE.Mesh;
   private underglowMat!: THREE.MeshBasicMaterial;
   private nitroFlames: THREE.Mesh[] = [];
+  public currentAccentTint: number | null = null;
   private policeRedMat: THREE.MeshBasicMaterial | null = null;
   private policeBlueMat: THREE.MeshBasicMaterial | null = null;
   private lightbarTimer = 0;
@@ -455,15 +456,31 @@ export class VoxelVehicle {
     this.group.add(this.customModel);
   }
 
-  /** Applies an optional metallic tint to primary paint panels on shared GLB models */
+  /** Applies a metallic tint to primary paint panels + matches neon underglow & tracers */
   public applyAccentTint(tintColor: number) {
+    this.currentAccentTint = tintColor;
+    this.underglowMat.color.setHex(tintColor);
+    this.tracerMat.color.setHex(tintColor);
+
+    if (this.chassis) {
+      const cMat = (this.chassis.material as THREE.MeshStandardMaterial).clone();
+      cMat.color.setHex(tintColor);
+      this.chassis.material = cMat;
+    }
+
     if (!this.customModel) return;
     this.customModel.traverse((child) => {
       const m = child as THREE.Mesh;
       if (!m.isMesh || !m.material) return;
-      const mat = (m.material as THREE.MeshStandardMaterial).clone();
-      if (mat.color) mat.color.lerp(new THREE.Color(tintColor), 0.45);
-      m.material = mat;
+      if (!m.userData.baseColorHex) {
+        const orig = m.material as THREE.MeshStandardMaterial;
+        if (orig.color) m.userData.baseColorHex = orig.color.getHex();
+        m.material = orig.clone();
+      }
+      const mat = m.material as THREE.MeshStandardMaterial;
+      if (mat.color && typeof m.userData.baseColorHex === 'number') {
+        mat.color.setHex(m.userData.baseColorHex).lerp(new THREE.Color(tintColor), 0.52);
+      }
     });
   }
 

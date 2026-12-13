@@ -164,6 +164,13 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
     const minimapSource = readFileSync(new URL('../src/components/CityMinimap.tsx', import.meta.url), 'utf8');
     assert.ok(minimapSource.includes('CITY_LANDMARKS') && minimapSource.includes('GAME_STATION_COORDS'), 'Minimap must render real civic landmarks and aligned station coords');
 
+    const npcSource = readFileSync(new URL('../src/games/world/NPCManager.ts', import.meta.url), 'utf8');
+    assert.ok(npcSource.includes('doctor-maya') && npcSource.includes('mechanic-rocco') && npcSource.includes('barista-sam') && npcSource.includes('tech-bolt'), 'District NPCs must be staffed outside Hospital, Garage, Cafe, and EV station');
+
+    const physSource = readFileSync(new URL('../src/games/world/physics/VehiclePhysics.ts', import.meta.url), 'utf8');
+    assert.ok(physSource.includes('refillNitro') && physSource.includes('nitroFuel'), 'VehiclePhysics must track rechargeable nitroFuel');
+    assert.ok(worldSource.includes('triggerLandmarkService') && worldSource.includes('swapPlayerCarSpec'), 'LoungeWorld must support landmark services and 7-car garage swap');
+
     const wweSource = readFileSync(new URL('../src/games/wwe/WWEFighter3D.ts', import.meta.url), 'utf8');
     assert.ok(wweSource.includes('uppercut') && wweSource.includes("play('taunt'"), 'WWE must support 3-hit uppercut combo and entrance taunt');
 

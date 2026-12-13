@@ -29,6 +29,7 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
     if (!isTouchDevice) {
       // Desktop Fast Travel dock should be visible
       await expect(page.getByText('Scenic Highway')).toBeVisible();
+      await page.waitForTimeout(400);
 
       // Open & close City Map via [M] key and verify real city map labels + civic landmarks
       await page.keyboard.press('KeyM');

@@ -26,6 +26,7 @@ export class VehiclePhysics {
   public boostSpeed = CAR_SPECS[0].boostSpeed;
   public steerAngle = 0; // + = left (yaw increases)
   public isBoosting = false;
+  public nitroFuel = 100; // 0..100 rechargeable via cruise/drift or HyperCharge EV Station
   public gear = 1;
   public rpm = 0; // 0..1
 
@@ -102,6 +103,14 @@ export class VehiclePhysics {
     if (this.body) this.body.setEnabled(active);
   }
 
+  public refillNitro(bonusDriftPoints: number = 0) {
+    this.nitroFuel = 100;
+    if (bonusDriftPoints > 0) {
+      this.driftPoints += bonusDriftPoints;
+      this.driftComboMultiplier = Math.max(1.5, Math.min(5.0, this.driftComboMultiplier + 0.5));
+    }
+  }
+
   /** Returns (and clears) the size of the last crash in m/s of lost speed */
   public consumeImpact(): number {
     const v = this.pendingImpact;
@@ -140,7 +149,13 @@ export class VehiclePhysics {
     let vFwd = vx * fx + vz * fz;
 
     // ---- pedals -------------------------------------------------------------------------
-    this.isBoosting = boostInput && throttleInput > 0 && vFwd > -1;
+    this.isBoosting = boostInput && throttleInput > 0 && vFwd > -1 && this.nitroFuel > 1.0;
+    if (this.isBoosting) {
+      this.nitroFuel = Math.max(0, this.nitroFuel - dt * 13.5);
+    } else {
+      const regenRate = this.isDrifting ? 9.0 : 4.5;
+      this.nitroFuel = Math.min(100, this.nitroFuel + dt * regenRate);
+    }
     const topSpeed = this.isBoosting ? s.boostSpeed : s.maxSpeed;
 
     // throttle pedal responds snappily without teleporting

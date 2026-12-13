@@ -13,6 +13,7 @@ export interface WorldNPC {
   dialogue: string;
   actionLabel?: string;
   actionGameId?: GameId;
+  actionLandmarkId?: string;
   group: THREE.Group;
 }
 
@@ -69,6 +70,7 @@ export class NPCManager {
       dialogue: string;
       actionLabel?: string;
       actionGameId?: GameId;
+      actionLandmarkId?: string;
       avatarConfig: {
         hoodieColor: number;
         pantsColor: number;
@@ -151,8 +153,8 @@ export class NPCManager {
         name: 'Grandmaster Anish',
         title: 'Chess Master',
         district: 'Grand Chess Pavilion',
-        pos: new THREE.Vector3(-16.5, 0, 28.0),
-        rotY: Math.PI / 2,
+        pos: new THREE.Vector3(-79.0, 0, 61.0),
+        rotY: Math.PI,
         dialogue:
           'Patience and foresight win matches. The Grand Chess Pavilion is preparing for upcoming championship play!',
         avatarConfig: {
@@ -165,17 +167,154 @@ export class NPCManager {
       {
         id: 'leo-billiards',
         name: 'Leo',
-        title: 'Sports & Billiards Host',
-        district: 'Billiards & Bowling Club',
-        pos: new THREE.Vector3(16.5, 0, 28.0),
-        rotY: -Math.PI / 2,
+        title: 'Bowling & Cue Host',
+        district: 'East Boardwalk',
+        pos: new THREE.Vector3(152.0, 0, 71.0),
+        rotY: Math.PI,
         dialogue:
-          'Welcome to the Billiards & Bowling lounge! Precision shots and trick bounces are being prepared for play.',
+          'Welcome to Ten-Pin Bowling Palace! Precision shots and trick bounces are coming soon.',
         avatarConfig: {
           hoodieColor: 0x8b5cf6,
           pantsColor: 0x0f172a,
           hairColor: 0x3f3f46,
           headphoneColor: 0x10b981,
+        },
+      },
+      // District Civic Landmark NPCs spread across all city quarters
+      {
+        id: 'doctor-maya',
+        name: 'Dr. Maya',
+        title: 'Chief Medical Officer',
+        district: 'IRAYA General Hospital',
+        pos: new THREE.Vector3(-64.5, 0, 18.8),
+        rotY: 0,
+        dialogue:
+          'Need medical care after sparring with AI rivals? Step up to the Hospital entrance or press [E] for full recovery.',
+        actionLabel: 'Heal at Hospital [E]',
+        actionLandmarkId: 'city-hospital',
+        avatarConfig: {
+          hoodieColor: 0xf8fafc,
+          pantsColor: 0x0284c7,
+          hairColor: 0x18181b,
+          headphoneColor: 0xef4444,
+        },
+      },
+      {
+        id: 'mechanic-rocco',
+        name: 'Rocco',
+        title: 'Master Auto Tuner',
+        district: 'Turbo Customs Garage',
+        pos: new THREE.Vector3(219.8, 0, 104.5),
+        rotY: -Math.PI / 2,
+        dialogue:
+          'Bring any ride to Turbo Customs! Swap between all 7 performance cars or apply custom metallic paint & neon underglow.',
+        actionLabel: 'Open Turbo Customs [E]',
+        actionLandmarkId: 'auto-garage',
+        avatarConfig: {
+          hoodieColor: 0xf97316,
+          pantsColor: 0x18181b,
+          hairColor: 0x451a03,
+          headphoneColor: 0xfacc15,
+        },
+      },
+      {
+        id: 'barista-sam',
+        name: 'Sam',
+        title: 'Head Barista',
+        district: 'Metro Roast Café',
+        pos: new THREE.Vector3(-56.8, 0, 125.0),
+        rotY: Math.PI / 2,
+        dialogue:
+          'Fresh espresso keeps you sprinting faster through the city! Grab a cup for an instant stamina & HP boost.',
+        actionLabel: 'Drink Espresso Boost [E]',
+        actionLandmarkId: 'metro-cafe',
+        avatarConfig: {
+          hoodieColor: 0x92400e,
+          pantsColor: 0x1e293b,
+          hairColor: 0x713f12,
+          headphoneColor: 0xf59e0b,
+        },
+      },
+      {
+        id: 'tech-bolt',
+        name: 'Volt',
+        title: 'EV Supercharger Tech',
+        district: 'HyperCharge Fuel & EV',
+        pos: new THREE.Vector3(21.8, 0, 245.0),
+        rotY: Math.PI / 2,
+        dialogue:
+          'Pull your car under our HyperCharge canopy to top up 100% Nitro Boost and tune up your drift score!',
+        actionLabel: 'Refill Nitro 100% [E]',
+        actionLandmarkId: 'fuel-station',
+        avatarConfig: {
+          hoodieColor: 0x06b6d4,
+          pantsColor: 0x0f172a,
+          hairColor: 0x27272a,
+          headphoneColor: 0x38bdf8,
+        },
+      },
+      {
+        id: 'officer-vega',
+        name: 'Capt. Vega',
+        title: 'Precinct Commander',
+        district: 'Central Police HQ',
+        pos: new THREE.Vector3(59.8, 0, -162.0),
+        rotY: -Math.PI / 2,
+        dialogue:
+          'Keep an eye on the speed limit around Downtown intersections — traffic signals cycle every 20 seconds!',
+        avatarConfig: {
+          hoodieColor: 0x1d4ed8,
+          pantsColor: 0x0f172a,
+          hairColor: 0x18181b,
+          headphoneColor: 0x60a5fa,
+        },
+      },
+      {
+        id: 'chief-blaze',
+        name: 'Chief Blaze',
+        title: 'Fire Battalion Chief',
+        district: 'Engine 04 Firehouse',
+        pos: new THREE.Vector3(-154.0, 0, 80.2),
+        rotY: 0,
+        dialogue:
+          'Engine 04 covers the West Quarter and Industrial Boulevard. Drive safe around the Ring curves!',
+        avatarConfig: {
+          hoodieColor: 0xdc2626,
+          pantsColor: 0x1e293b,
+          hairColor: 0x451a03,
+          headphoneColor: 0xfacc15,
+        },
+      },
+      {
+        id: 'principal-priya',
+        name: 'Principal Priya',
+        title: 'High School Dean',
+        district: 'IRAYA High School',
+        pos: new THREE.Vector3(-153.8, 0, 10.0),
+        rotY: Math.PI / 2,
+        dialogue:
+          'IRAYA High School sits right beside West Avenue — head south to check out the Firehouse or east to Downtown.',
+        avatarConfig: {
+          hoodieColor: 0xd97706,
+          pantsColor: 0x334155,
+          hairColor: 0x09090b,
+          headphoneColor: 0xfef3c7,
+        },
+      },
+      {
+        id: 'grocer-nia',
+        name: 'Nia',
+        title: 'FreshMart Manager',
+        district: 'FreshMart Supermarket',
+        pos: new THREE.Vector3(20.2, 0, 152.0),
+        rotY: Math.PI / 2,
+        dialogue:
+          'Just across from the Scenic Avenue garage cars! Stocked up and open 24 hours across from Harbor Greens.',
+        avatarConfig: {
+          hoodieColor: 0x16a34a,
+          pantsColor: 0x1e293b,
+          hairColor: 0x713f12,
+          headphoneColor: 0x4ade80,
         },
       },
     ];
@@ -217,6 +356,7 @@ export class NPCManager {
         dialogue: cfg.dialogue,
         actionLabel: cfg.actionLabel,
         actionGameId: cfg.actionGameId,
+        actionLandmarkId: cfg.actionLandmarkId,
         group,
       });
     });
@@ -226,8 +366,9 @@ export class NPCManager {
    * Picks a random sidewalk / plaza waypoint near a given anchor position
    */
   private pickSidewalkPoint(near: THREE.Vector3, minDist = 14, maxDist = 72): THREE.Vector3 {
-    const sidewalkX = [-131.5, -108.5, -11.5, 11.5, 28.5, 51.5, 188.5, 211.5];
-    const sidewalkZ = [-131.5, -108.5, -10.5, 10.5, 28.5, 51.5, 188.5, 211.5];
+    // Aligned with real street grid corridors (-120, +40, +200)
+    const sidewalkX = [-131.5, -108.5, 28.5, 51.5, 188.5, 211.5];
+    const sidewalkZ = [-131.5, -108.5, 28.5, 51.5, 188.5, 211.5];
 
     for (let attempt = 0; attempt < 8; attempt++) {
       const useNS = Math.random() < 0.55;
@@ -239,14 +380,14 @@ export class NPCManager {
         x =
           candidatesX.length > 0
             ? candidatesX[Math.floor(Math.random() * candidatesX.length)]
-            : (Math.random() < 0.5 ? -11.5 : 11.5);
+            : 28.5;
         z = near.z + (Math.random() * 2 - 1) * maxDist;
       } else {
         const candidatesZ = sidewalkZ.filter((sz) => Math.abs(sz - near.z) < maxDist);
         z =
           candidatesZ.length > 0
             ? candidatesZ[Math.floor(Math.random() * candidatesZ.length)]
-            : (Math.random() < 0.5 ? -10.5 : 10.5);
+            : 28.5;
         x = near.x + (Math.random() * 2 - 1) * maxDist;
       }
       const p = new THREE.Vector3(x, 0, z);
@@ -254,7 +395,7 @@ export class NPCManager {
       if (d >= minDist && d <= maxDist) return p;
     }
 
-    const side = Math.random() < 0.5 ? -11.5 : 11.5;
+    const side = Math.random() < 0.5 ? 28.5 : 51.5;
     return new THREE.Vector3(side, 0, near.z + (Math.random() * 2 - 1) * 45);
   }
 

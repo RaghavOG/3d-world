@@ -92,6 +92,9 @@ export class LoungeWorld {
   public autodriveTarget: THREE.Vector3 | null = null;
   public autodriveTargetLabel: string | null = null;
   public playerHealth = 100;
+  public staminaBoostTimer = 0;
+  private lastFuelRechargeAt = 0;
+  private lastMedicalHealAt = 0;
 
   private cameraDistance = 5.2;
   private cameraHeight = 2.6;
@@ -117,6 +120,7 @@ export class LoungeWorld {
   public onLandmarkChange?: (landmark: CityLandmarkDef | null) => void;
   public onDrivingChange?: (isDriving: boolean) => void;
   public onCarProximityChange?: (near: boolean, carName?: string, isTraffic?: boolean) => void;
+  public onOpenGarageModal?: () => void;
   public onTimeChange?: (hours: number, isNight: boolean) => void;
   public npcManager!: NPCManager;
   public rivalManager!: RivalAgentManager;
@@ -1529,6 +1533,108 @@ export class LoungeWorld {
     return this.rivalManager.playerStrikeNearestRival(this.playerPosition, this.yaw);
   }
 
+  /** Applies custom metallic paint & matching neon underglow to the active car */
+  public customizePlayerCarPaint(tintColor: number): boolean {
+    if (!this.playerCar) return false;
+    this.playerCar.applyAccentTint(tintColor);
+    soundEngine.playPlace('O');
+    this.onHintMessage?.('🎨 Custom paint & neon underglow applied!');
+    return true;
+  }
+
+  /** Swaps the player directly into any of the 7 preloaded garage vehicles (zero mesh churn) */
+  public swapPlayerCarSpec(specId: string): boolean {
+    const targetEntry = this.cars.find((c) => c.spec.id === specId);
+    if (!targetEntry) return false;
+
+    const currentEntry = this.cars.find((c) => c.car === this.playerCar);
+    if (this.isDriving && currentEntry === targetEntry) {
+      this.onHintMessage?.(`🚗 Already driving ${targetEntry.spec.name}`);
+      return true;
+    }
+
+    const garageBayPos = new THREE.Vector3(215.5, 0, 108);
+    const garageBayYaw = -Math.PI / 2;
+    const spawnPos = this.isDriving ? this.playerCar.group.position.clone() : garageBayPos;
+    const spawnYaw = this.isDriving ? this.playerCar.group.rotation.y : garageBayYaw;
+
+    // Preserve any existing parked slot cleanly if swapping from another parked car
+    const oldTargetPos = targetEntry.car.group.position.clone();
+    const oldTargetYaw = targetEntry.car.group.rotation.y;
+
+    this.unparkCar(targetEntry);
+    if (this.isDriving && currentEntry && currentEntry !== targetEntry) {
+      this.scene.add(this.avatar.group);
+      this.vehiclePhysics?.setActive(false);
+      currentEntry.car.group.position.copy(oldTargetPos);
+      currentEntry.car.group.rotation.set(0, oldTargetYaw, 0);
+      this.parkCar(currentEntry);
+    }
+
+    targetEntry.car.group.position.copy(spawnPos);
+    targetEntry.car.group.rotation.set(0, spawnYaw, 0);
+    this.enterVehicle(targetEntry);
+    soundEngine.playWin();
+    this.onHintMessage?.(`🏎️ Swapped to ${targetEntry.spec.name}!`);
+    return true;
+  }
+
+  /** Triggers an interactive service at the given (or nearest) civic landmark or NPC */
+  public triggerLandmarkService(landmarkId?: string): { ok: boolean; message: string } {
+    const id =
+      landmarkId ??
+      this.currentNearbyLandmark?.id ??
+      this.npcManager?.currentNearbyNpc?.actionLandmarkId;
+    if (!id) return { ok: false, message: 'No landmark service nearby' };
+
+    if (id === 'auto-garage') {
+      soundEngine.playPlace('O');
+      if (this.onOpenGarageModal) {
+        this.onOpenGarageModal();
+        return { ok: true, message: 'Opened Turbo Customs Garage' };
+      }
+      return { ok: false, message: 'Garage UI unavailable' };
+    }
+
+    if (id === 'fuel-station') {
+      if (this.vehiclePhysics) {
+        this.vehiclePhysics.refillNitro(500);
+      }
+      soundEngine.playWin();
+      const msg = '⚡ HyperCharge EV: Nitro 100% Refilled (+500 Drift Pts)!';
+      this.onHintMessage?.(msg);
+      return { ok: true, message: msg };
+    }
+
+    if (id === 'city-hospital' || id === 'medcare-pharmacy') {
+      const targetHp = id === 'city-hospital' ? 100 : Math.min(100, this.playerHealth + 50);
+      this.playerHealth = targetHp;
+      soundEngine.playWin();
+      const msg =
+        id === 'city-hospital'
+          ? '🏥 Treated at IRAYA Hospital — 100/100 HP!'
+          : `💊 MedCare Pharmacy Restored HP (${targetHp}/100)!`;
+      this.onHintMessage?.(msg);
+      return { ok: true, message: msg };
+    }
+
+    if (id === 'metro-cafe' || id === 'spice-diner') {
+      this.playerHealth = Math.min(100, this.playerHealth + 35);
+      if (id === 'metro-cafe') {
+        this.staminaBoostTimer = 20.0;
+      }
+      soundEngine.playWin();
+      const msg =
+        id === 'metro-cafe'
+          ? '☕ Espresso Boost Active (20s) — +25% Sprint & +35 HP!'
+          : `🍽️ Refueled at Spice Garden Diner (${this.playerHealth}/100 HP)!`;
+      this.onHintMessage?.(msg);
+      return { ok: true, message: msg };
+    }
+
+    return { ok: false, message: 'No service available at this building' };
+  }
+
   /** Called when an AI Rival hits the on-foot player */
   public applyRivalHitToPlayer = (damage: number, knockDir: THREE.Vector3, kind: 'punch' | 'kick') => {
     this.playerHealth = Math.max(0, this.playerHealth - damage);
@@ -2115,6 +2221,11 @@ export class LoungeWorld {
       this.updateWalking(delta);
     }
 
+    // Advance temporary Espresso Stamina Boost timer
+    if (this.staminaBoostTimer > 0) {
+      this.staminaBoostTimer = Math.max(0, this.staminaBoostTimer - delta);
+    }
+
     // 3. Step autonomous AI traffic simulation across road network
     const activePos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
     if (this.trafficManager) {
@@ -2286,7 +2397,8 @@ export class LoungeWorld {
 
   private updateWalking(delta: number) {
     const isRunning = this.isSprinting || this.mobileSprinting;
-    const targetSpeed = isRunning ? this.speed * 1.85 : this.speed;
+    const staminaMul = this.staminaBoostTimer > 0 ? 1.25 : 1.0;
+    const targetSpeed = (isRunning ? this.speed * 1.85 : this.speed) * staminaMul;
 
     this._forward.set(0, 0, -1).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
     this._right.set(1, 0, 0).applyAxisAngle(THREE.Object3D.DEFAULT_UP, this.yaw);
@@ -2440,6 +2552,29 @@ export class LoungeWorld {
     if (closestLandmark !== this.currentNearbyLandmark) {
       this.currentNearbyLandmark = closestLandmark;
       this.onLandmarkChange?.(closestLandmark);
+    }
+
+    // Passive drive-through / walk-up triggers at Fuel EV Canopy and Hospital
+    if (closestLandmark) {
+      const now = performance.now();
+      if (
+        closestLandmark.id === 'fuel-station' &&
+        this.isDriving &&
+        this.vehiclePhysics &&
+        this.vehiclePhysics.nitroFuel < 95 &&
+        now - this.lastFuelRechargeAt > 6000
+      ) {
+        this.lastFuelRechargeAt = now;
+        this.triggerLandmarkService('fuel-station');
+      } else if (
+        closestLandmark.id === 'city-hospital' &&
+        !this.isDriving &&
+        this.playerHealth < 100 &&
+        now - this.lastMedicalHealAt > 6000
+      ) {
+        this.lastMedicalHealAt = now;
+        this.triggerLandmarkService('city-hospital');
+      }
     }
   }
 

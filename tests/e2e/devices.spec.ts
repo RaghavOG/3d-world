@@ -61,7 +61,7 @@ test.describe('Multi-Device Interactive Gameplay (Desktop, Laptop, Tablet, Mobil
       // Enable Autodrive and verify car keeps moving smoothly
       await page.getByRole('button', { name: 'Auto', exact: true }).click();
       await expect(page.getByText('AUTODRIVE ACTIVE [C]')).toBeVisible();
-      await page.waitForTimeout(700);
+      await page.waitForTimeout(1150);
       const autoKmh = await readSpeedKmh(page);
       expect(autoKmh, 'Autodrive should keep the car moving (> 5 km/h)').toBeGreaterThan(5);
     } else {

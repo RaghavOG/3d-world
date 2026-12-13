@@ -8,8 +8,9 @@ import type { RivalSnapshot, RaceSnapshot } from '@/games/world/RivalAgentManage
 import { VirtualJoystick } from './VirtualJoystick';
 import { CityMinimap } from './CityMinimap';
 import { WorldMapModal, MapMarkerPoint } from './WorldMapModal';
+import { GarageModal } from './GarageModal';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare, Eye, Trophy, Swords } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare, Eye, Trophy, Swords, Wrench, Zap, Heart } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
 
@@ -32,6 +33,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
   const [isCarMuted, setIsCarMuted] = useState(soundEngine.isCarMuted);
   const [isMobile, setIsMobile] = useState(false);
   const [isMapOpen, setIsMapOpen] = useState(false);
+  const [isGarageOpen, setIsGarageOpen] = useState(false);
+  const [nitroFuel, setNitroFuel] = useState(100);
+  const [playerHealth, setPlayerHealth] = useState(100);
+  const [staminaBoostSec, setStaminaBoostSec] = useState(0);
+  const [activeCarId, setActiveCarId] = useState('roadster-gt');
+  const [activePaintHex, setActivePaintHex] = useState<number | null>(null);
 
   // Minimap & World state
   const [playerPos, setPlayerPos] = useState({ x: 0, z: 14 });
@@ -101,6 +108,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
       if (hintTimer !== null) clearTimeout(hintTimer);
       hintTimer = window.setTimeout(() => setHintToast(null), 2600);
     };
+    world.onOpenGarageModal = () => {
+      setIsGarageOpen(true);
+    };
 
     world.init(containerRef.current);
     world.setPlayerName(playerName);
@@ -138,7 +148,12 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
             points: w.vehiclePhysics.driftPoints,
             multiplier: w.vehiclePhysics.driftComboMultiplier,
           });
+          setNitroFuel(Math.round(w.vehiclePhysics.nitroFuel));
         }
+        setPlayerHealth(Math.round(w.playerHealth));
+        setStaminaBoostSec(Math.ceil(w.staminaBoostTimer));
+        setActiveCarId(w.activeSpec?.id || 'roadster-gt');
+        setActivePaintHex(w.playerCar?.currentAccentTint ?? null);
         setAutodriveGoalLabel(w.autodriveTargetLabel);
         if (w.rivalManager) {
           setRivals(w.rivalManager.getAllSnapshots());
@@ -161,6 +176,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
         } else if (world.npcManager?.currentNearbyNpc?.actionGameId) {
           soundEngine.playPlace('X');
           onLaunchGame(world.npcManager.currentNearbyNpc.actionGameId);
+        } else if (world.npcManager?.currentNearbyNpc?.actionLandmarkId) {
+          world.triggerLandmarkService(world.npcManager.currentNearbyNpc.actionLandmarkId);
+        } else if (world.currentNearbyLandmark) {
+          world.triggerLandmarkService(world.currentNearbyLandmark.id);
         }
       }
       if (e.code === 'KeyM') {
@@ -169,6 +188,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
       }
       if (e.code === 'Escape') {
         setIsMapOpen(false);
+        setIsGarageOpen(false);
       }
       if (e.code === 'KeyU') {
         const muted = soundEngine.toggleCarMute();
@@ -194,8 +214,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
   }, [playerName]);
 
   useEffect(() => {
-    worldRef.current?.setInputPaused(isMapOpen);
-  }, [isMapOpen]);
+    worldRef.current?.setInputPaused(isMapOpen || isGarageOpen);
+  }, [isMapOpen, isGarageOpen]);
 
   const handleToggleCar = () => {
     if (worldRef.current) {
@@ -364,7 +384,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
               </p>
             </div>
 
-            {nearbyNpc.actionGameId && (
+            {nearbyNpc.actionGameId ? (
               <button
                 onClick={() => {
                   soundEngine.playPlace('X');
@@ -378,7 +398,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
                   [E]
                 </span>
               </button>
-            )}
+            ) : nearbyNpc.actionLandmarkId ? (
+              <button
+                onClick={() => worldRef.current?.triggerLandmarkService(nearbyNpc.actionLandmarkId)}
+                className="flex items-center justify-center gap-2 w-full sm:w-auto px-4 py-2 sm:px-5 sm:py-2.5 rounded-2xl bg-gradient-to-r from-amber-400 to-orange-500 hover:brightness-110 active:scale-95 text-black font-extrabold text-xs uppercase tracking-wider shadow-lg shadow-amber-500/25 transition-all whitespace-nowrap shrink-0"
+              >
+                <Wrench className="w-4 h-4" />
+                <span>{nearbyNpc.actionLabel || 'Use Service'}</span>
+              </button>
+            ) : null}
           </div>
         </div>
       )}
@@ -786,16 +814,66 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
         </div>
       </div>
 
-      {/* Civic Landmark Badge (Shown briefly when passing Hospital, School, Shops, etc.) */}
-      {!nearbyStation && !nearbyNpc && nearbyLandmark && (
-        <div className="absolute top-14 sm:top-20 left-1/2 -translate-x-1/2 z-25 pointer-events-none animate-in fade-in duration-200">
-          <div className="flex items-center gap-2 px-3.5 py-1.5 rounded-full bg-slate-900/85 backdrop-blur-md border border-amber-400/35 shadow-xl text-xs">
-            <span className="text-base">{nearbyLandmark.icon}</span>
-            <span className="font-bold text-white whitespace-nowrap">{nearbyLandmark.name}</span>
-            <span className="hidden sm:inline text-[10px] font-bold uppercase text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full">
-              {nearbyLandmark.category}
-            </span>
+      {/* Civic Landmark Badge & Interactive Service Action (Garage, Fuel EV, Hospital, Cafe, etc.) */}
+      {!nearbyStation && !nearbyNpc && nearbyLandmark && (() => {
+        const SERVICE_LABELS: Record<string, string> = {
+          'auto-garage': 'Open Garage [E]',
+          'fuel-station': 'Refill Nitro [E]',
+          'city-hospital': 'Heal 100 HP [E]',
+          'medcare-pharmacy': 'Restore +50 HP [E]',
+          'metro-cafe': 'Espresso Boost [E]',
+          'spice-diner': 'Restore +35 HP [E]',
+        };
+        const actionText = SERVICE_LABELS[nearbyLandmark.id];
+        return (
+          <div className="absolute top-14 sm:top-20 left-1/2 -translate-x-1/2 z-30 pointer-events-auto animate-in fade-in duration-200">
+            <div className="flex items-center gap-2.5 px-3.5 py-1.5 rounded-full bg-slate-900/90 backdrop-blur-md border border-amber-400/40 shadow-xl text-xs">
+              <span className="text-base">{nearbyLandmark.icon}</span>
+              <span className="font-bold text-white whitespace-nowrap">{nearbyLandmark.name}</span>
+              {actionText ? (
+                <button
+                  onClick={() => worldRef.current?.triggerLandmarkService(nearbyLandmark.id)}
+                  className="px-2.5 py-0.5 rounded-full bg-amber-400 hover:bg-amber-300 active:scale-95 text-black font-black text-[10px] uppercase tracking-wider whitespace-nowrap"
+                >
+                  {actionText}
+                </button>
+              ) : (
+                <span className="hidden sm:inline text-[10px] font-bold uppercase text-amber-300 bg-amber-500/15 px-2 py-0.5 rounded-full">
+                  {nearbyLandmark.category}
+                </span>
+              )}
+            </div>
           </div>
+        );
+      })()}
+
+      {/* Compact Vehicle Nitro & Player Health / Espresso Stamina Meter */}
+      {(isDriving || playerHealth < 100 || staminaBoostSec > 0) && (
+        <div className="hidden sm:flex fixed top-32 left-4 z-25 items-center gap-2 pointer-events-none">
+          {isDriving && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/85 backdrop-blur-md border border-cyan-500/30 text-[11px] font-bold text-slate-200 shadow-lg">
+              <Zap className={`w-3.5 h-3.5 ${nitroFuel > 20 ? 'text-cyan-400' : 'text-rose-400 animate-pulse'}`} />
+              <span>NITRO</span>
+              <div className="w-16 h-1.5 rounded-full bg-white/10 overflow-hidden">
+                <div
+                  className={`h-full transition-all duration-100 ${
+                    nitroFuel > 20 ? 'bg-gradient-to-r from-cyan-400 to-emerald-400' : 'bg-rose-500'
+                  }`}
+                  style={{ width: `${nitroFuel}%` }}
+                />
+              </div>
+              <span className="font-mono text-cyan-300 w-7 text-right">{nitroFuel}%</span>
+            </div>
+          )}
+          {(playerHealth < 100 || staminaBoostSec > 0) && (
+            <div className="flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/85 backdrop-blur-md border border-emerald-500/30 text-[11px] font-bold text-slate-200 shadow-lg">
+              <Heart className="w-3.5 h-3.5 text-rose-400" />
+              <span>{playerHealth} HP</span>
+              {staminaBoostSec > 0 && (
+                <span className="text-amber-300 font-mono">☕ {staminaBoostSec}s</span>
+              )}
+            </div>
+          )}
         </div>
       )}
 
@@ -823,6 +901,16 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
           </button>
         </div>
       )}
+
+      {/* Turbo Customs Garage Modal (Swap 7 cars + custom paint/underglow) */}
+      <GarageModal
+        isOpen={isGarageOpen}
+        activeCarId={activeCarId}
+        activePaintHex={activePaintHex}
+        onClose={() => setIsGarageOpen(false)}
+        onSelectCar={(specId) => worldRef.current?.swapPlayerCarSpec(specId)}
+        onSelectPaint={(hexColor) => worldRef.current?.customizePlayerCarPaint(hexColor)}
+      />
 
       {/* Interactive Full City Map & Gaming Hubs Modal */}
       <WorldMapModal
