@@ -3,12 +3,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { Connect4_3D, Connect4Status } from '@/games/connect4/Connect4_3D';
 import { GameMode, AIDifficulty } from '@/lib/types';
-import { Bot, Users, Sparkles, RefreshCw, Trophy } from 'lucide-react';
+import { Bot, Users, Sparkles, RefreshCw, Trophy, Globe } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
 import { submitGameScore } from '@/lib/scoreClient';
+import { useOnlineRoom } from '@/lib/useOnlineRoom';
+import { OnlineRoomModal } from './OnlineRoomModal';
 
-export const Connect4Canvas: React.FC = () => {
+export const Connect4Canvas: React.FC<{ initialJoinCode?: string }> = ({ initialJoinCode }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<Connect4_3D | null>(null);
 
@@ -22,8 +24,27 @@ export const Connect4Canvas: React.FC = () => {
     draws: 0,
   });
 
-  const [mode, setMode] = useState<GameMode>('vs-ai');
+  const [mode, setMode] = useState<GameMode>(initialJoinCode ? 'online' : 'vs-ai');
   const [difficulty, setDifficulty] = useState<AIDifficulty>('hard');
+
+  const online = useOnlineRoom({
+    initialJoinCode,
+    onConnected: (role) => {
+      setMode('online');
+      if (gameRef.current) {
+        gameRef.current.mode = 'online';
+        gameRef.current.localPiece = role === 'host' ? 'YELLOW' : 'RED';
+        gameRef.current.reset();
+      }
+    },
+    onMessage: (msg) => {
+      if (msg.type === 'c4_drop' && typeof msg.col === 'number') {
+        gameRef.current?.applyRemoteDrop(msg.col);
+      } else if (msg.type === 'rematch') {
+        gameRef.current?.reset();
+      }
+    },
+  });
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -31,6 +52,9 @@ export const Connect4Canvas: React.FC = () => {
     const game = new Connect4_3D();
     game.mode = mode;
     game.aiDifficulty = difficulty;
+    game.onOnlineDrop = (col) => {
+      online.send({ type: 'c4_drop', col });
+    };
     game.onStateUpdate = (newStatus) => {
       setStatus(newStatus);
     };
@@ -49,15 +73,23 @@ export const Connect4Canvas: React.FC = () => {
   const prevWinnerRef = useRef<Connect4Status['winner']>(null);
   useEffect(() => {
     if (status.winner && status.winner !== prevWinnerRef.current) {
-      if (status.winner === 'YELLOW') {
-        submitGameScore('connect4-3d', 300 + status.scoreYellow * 75, { mode, difficulty });
+      const myPiece = mode === 'online' && online.role === 'guest' ? 'RED' : 'YELLOW';
+      if (status.winner === myPiece) {
+        submitGameScore('connect4-3d', 300 + (myPiece === 'YELLOW' ? status.scoreYellow : status.scoreRed) * 75, { mode, difficulty }, 'win');
+      } else if (status.winner !== 'draw') {
+        submitGameScore('connect4-3d', 0, { mode, difficulty }, 'loss');
       }
     }
     prevWinnerRef.current = status.winner;
-  }, [status.winner, status.scoreYellow, mode, difficulty]);
+  }, [status.winner, status.scoreYellow, status.scoreRed, mode, difficulty, online.role]);
 
   const handleModeChange = (newMode: GameMode) => {
     setMode(newMode);
+    if (newMode === 'online') {
+      online.setIsRoomOpen(true);
+    } else {
+      online.leaveRoom();
+    }
     if (gameRef.current) {
       gameRef.current.mode = newMode;
       gameRef.current.reset();
@@ -77,6 +109,7 @@ export const Connect4Canvas: React.FC = () => {
   const handleReset = () => {
     if (gameRef.current) {
       gameRef.current.reset();
+      if (mode === 'online') online.send({ type: 'rematch' });
       soundEngine.playThud(0.2, 180);
     }
   };
@@ -155,6 +188,17 @@ export const Connect4Canvas: React.FC = () => {
           >
             <Users className="w-3.5 h-3.5" />
             <span>2 Player</span>
+          </button>
+          <button
+            onClick={() => handleModeChange('online')}
+            className={`flex-1 flex items-center justify-center gap-1.5 py-1.5 px-3 rounded-xl text-xs font-semibold transition-all ${
+              mode === 'online'
+                ? 'bg-emerald-400 text-black shadow-md shadow-emerald-400/30'
+                : 'text-slate-400 hover:text-white'
+            }`}
+          >
+            <Globe className="w-3.5 h-3.5" />
+            <span>{online.netState === 'connected' ? `Live (${online.roomCode})` : 'Online'}</span>
           </button>
         </div>
 
@@ -239,6 +283,23 @@ export const Connect4Canvas: React.FC = () => {
           </div>
         </div>
       )}
+      <OnlineRoomModal
+        isOpen={online.isRoomOpen}
+        title="3D Connect 4 Online"
+        gameParam="connect4-3d"
+        roomCode={online.roomCode}
+        netState={online.netState}
+        netTransport={online.netTransport}
+        netMessage={online.netMessage}
+        initialJoinCode={initialJoinCode}
+        onHost={online.hostRoom}
+        onJoin={online.joinRoom}
+        onLeave={() => {
+          online.leaveRoom();
+          handleModeChange('vs-ai');
+        }}
+        onClose={() => online.setIsRoomOpen(false)}
+      />
     </div>
   );
 };

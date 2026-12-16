@@ -246,6 +246,11 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
     });
     expect(badPost.status()).toBe(400);
 
+    const spoofPost = await request.post('/api/scores', {
+      data: { gameId: 'tictactoe-3d', playerName: 'PlaywrightTester', score: 999999 },
+    });
+    expect(spoofPost.status()).toBe(400);
+
     const goodPost = await request.post('/api/scores', {
       data: {
         gameId: 'tictactoe-3d',
@@ -256,5 +261,11 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
     expect(goodPost.status()).toBe(200);
     const postJson = await goodPost.json();
     expect(postJson.success).toBe(true);
+
+    const statsRes = await request.get('/api/stats?playerName=PlaywrightTester');
+    expect(statsRes.status()).toBe(200);
+    const statsJson = await statsRes.json();
+    expect(statsJson.success).toBe(true);
+    expect(statsJson.data.totals.wins).toBeGreaterThanOrEqual(1);
   });
 });

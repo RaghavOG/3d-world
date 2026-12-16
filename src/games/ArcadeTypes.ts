@@ -15,6 +15,7 @@ export interface ArcadeGameState {
   controlsHint: string;
   supportsDifficulty?: boolean;
   supportsTwoPlayer?: boolean;
+  supportsOnline?: boolean;
   primaryActionLabel?: string;
 }
 

@@ -10,20 +10,24 @@ import { CityMinimap } from './CityMinimap';
 import { WorldMapModal, MapMarkerPoint } from './WorldMapModal';
 import { GarageModal } from './GarageModal';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare, Eye, Trophy, Swords, Wrench, Zap, Heart } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare, Eye, Trophy, Swords, Wrench, Zap, Heart, Globe } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
+import { useOnlineRoom } from '@/lib/useOnlineRoom';
+import { OnlineRoomModal } from './OnlineRoomModal';
 
 interface WorldCanvasProps {
   onLaunchGame: (gameId: GameId) => void;
   playerName?: string;
   externalOverlayOpen?: boolean;
+  initialJoinCode?: string;
 }
 
 export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   onLaunchGame,
   playerName = '',
   externalOverlayOpen = false,
+  initialJoinCode,
 }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<LoungeWorld | null>(null);
@@ -67,7 +71,33 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   const [spectatingRivalId, setSpectatingRivalId] = useState<string | null>(null);
   const [autodriveGoalLabel, setAutodriveGoalLabel] = useState<string | null>(null);
   const [nearbySparRival, setNearbySparRival] = useState<RivalSnapshot | null>(null);
+  const [friendDistM, setFriendDistM] = useState<number | null>(null);
+  const [friendLabel, setFriendLabel] = useState<string>('Friend');
   const [isWorldLoading, setIsWorldLoading] = useState(true);
+
+  const cityOnline = useOnlineRoom({
+    initialJoinCode,
+    onMessage: (msg) => {
+      if (msg.type === 'city_pose' && worldRef.current) {
+        const fname = typeof msg.playerName === 'string' && msg.playerName ? msg.playerName : 'Friend';
+        setFriendLabel(fname);
+        worldRef.current.updateRemoteFriend({
+          playerName: fname,
+          x: Number(msg.x) || 40,
+          z: Number(msg.z) || 145,
+          yaw: Number(msg.yaw) || 0,
+          speed: Number(msg.speed) || 0,
+          isDriving: Boolean(msg.isDriving),
+          carSpecId: typeof msg.carSpecId === 'string' ? msg.carSpecId : 'roadster-gt',
+          paintHex: typeof msg.paintHex === 'number' ? msg.paintHex : null,
+        });
+      }
+    },
+    onClosed: () => {
+      worldRef.current?.clearRemoteFriend();
+      setFriendDistM(null);
+    },
+  });
 
   useEffect(() => {
     const checkMobile = () => {
@@ -168,6 +198,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           setActiveRace(w.rivalManager.getRaceSnapshot(pos));
           setNearbySparRival(!w.isDriving ? w.rivalManager.hasNearbySparRival(pos) : null);
         }
+        setFriendDistM(w.getRemoteFriendDistance());
       }
     }, 66);
 
@@ -221,8 +252,22 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   }, [playerName]);
 
   useEffect(() => {
-    worldRef.current?.setInputPaused(isMapOpen || isGarageOpen || externalOverlayOpen);
-  }, [isMapOpen, isGarageOpen, externalOverlayOpen]);
+    worldRef.current?.setInputPaused(isMapOpen || isGarageOpen || cityOnline.isRoomOpen || externalOverlayOpen);
+  }, [isMapOpen, isGarageOpen, cityOnline.isRoomOpen, externalOverlayOpen]);
+
+  useEffect(() => {
+    if (cityOnline.netState !== 'connected') return;
+    const txTimer = window.setInterval(() => {
+      if (!worldRef.current) return;
+      const st = worldRef.current.getMultiplayerState();
+      cityOnline.send({
+        type: 'city_pose',
+        ...st,
+        playerName: playerName || 'Friend',
+      });
+    }, 60);
+    return () => clearInterval(txTimer);
+  }, [cityOnline.netState, cityOnline.send, playerName]);
 
   const handleToggleCar = () => {
     if (worldRef.current) {
@@ -480,6 +525,29 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             <span>{spectatingRivalId ? 'Return Cam [Tab]' : 'Spectate AI [Tab]'}</span>
           </button>
         )}
+
+        <button
+          onClick={() => cityOnline.setIsRoomOpen(true)}
+          className={`flex items-center gap-2 px-3.5 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
+            cityOnline.netState === 'connected'
+              ? 'bg-emerald-500/25 text-emerald-300 border-emerald-400/50'
+              : 'bg-slate-800/80 text-emerald-300 border-emerald-500/30 hover:bg-emerald-500/20'
+          }`}
+          title="Drive & roam live with a friend inside the 3D City"
+        >
+          <Globe className="w-4 h-4" />
+          <span>{cityOnline.netState === 'connected' ? `Co-Op (${cityOnline.roomCode})` : 'Co-Op City'}</span>
+        </button>
+
+        {cityOnline.netState === 'connected' && friendDistM !== null && (
+          <button
+            onClick={() => worldRef.current?.warpToRemoteFriend()}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-cyan-500/20 hover:bg-cyan-500/30 border border-cyan-400/40 text-xs font-bold text-cyan-200 shadow-xl transition-all active:scale-95"
+            title="Teleport right beside your Co-Op friend"
+          >
+            <span>🤝 {friendLabel}: {friendDistM}m • Warp</span>
+          </button>
+        )}
       </div>
 
       {/* Mobile Compact Header Bar (Non-overlapping icons) */}
@@ -493,6 +561,18 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           title="Open Full City Map"
         >
           <Map className="w-4 h-4" />
+        </button>
+
+        <button
+          onClick={() => cityOnline.setIsRoomOpen(true)}
+          className={`p-2 rounded-2xl border shadow-lg active:scale-90 ${
+            cityOnline.netState === 'connected'
+              ? 'bg-emerald-500/30 text-emerald-300 border-emerald-400/60'
+              : 'bg-slate-800/80 text-emerald-300 border-white/10'
+          }`}
+          title="Co-Op Online City"
+        >
+          <Globe className="w-4 h-4" />
         </button>
 
         <button
@@ -955,6 +1035,26 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         onFastTravel={handleTeleport}
         onTeleportCoords={(x, z) => worldRef.current?.teleportToPosition(x, 0, z)}
         onLaunchGame={onLaunchGame}
+      />
+
+      <OnlineRoomModal
+        isOpen={cityOnline.isRoomOpen}
+        title="3D City Co-Op Cruise & Race"
+        subtitle="Share a room link to cruise, race, and explore IRAYA City side-by-side."
+        gameParam="city"
+        roomCode={cityOnline.roomCode}
+        netState={cityOnline.netState}
+        netTransport={cityOnline.netTransport}
+        netMessage={cityOnline.netMessage}
+        initialJoinCode={initialJoinCode}
+        onHost={cityOnline.hostRoom}
+        onJoin={cityOnline.joinRoom}
+        onLeave={() => {
+          cityOnline.leaveRoom();
+          worldRef.current?.clearRemoteFriend();
+          setFriendDistM(null);
+        }}
+        onClose={() => cityOnline.setIsRoomOpen(false)}
       />
     </div>
   );

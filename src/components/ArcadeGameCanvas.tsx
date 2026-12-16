@@ -3,12 +3,18 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { BaseArcadeEngine, ArcadeGameState } from '@/games/ArcadeTypes';
 import { AIDifficulty, GameId, GameMode } from '@/lib/types';
-import { Bot, Users, Sparkles, RefreshCw, Trophy, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Play } from 'lucide-react';
+import { Bot, Users, Sparkles, RefreshCw, Trophy, ArrowLeft, ArrowRight, ArrowUp, ArrowDown, Play, Globe } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
+import { mcpBridge } from '@/lib/mcpBridge';
 import { submitGameScore } from '@/lib/scoreClient';
+import { useOnlineRoom } from '@/lib/useOnlineRoom';
+import { OnlineRoomModal } from './OnlineRoomModal';
+import type { Chess3D } from '@/games/chess/Chess3D';
+import type { Pool8Ball3D } from '@/games/pool/Pool8Ball3D';
 
 interface ArcadeGameCanvasProps {
   gameId: GameId;
+  initialJoinCode?: string;
 }
 
 async function createEngineForGame(gameId: GameId): Promise<BaseArcadeEngine> {
@@ -52,13 +58,46 @@ async function createEngineForGame(gameId: GameId): Promise<BaseArcadeEngine> {
   }
 }
 
-export const ArcadeGameCanvas: React.FC<ArcadeGameCanvasProps> = ({ gameId }) => {
+export const ArcadeGameCanvas: React.FC<ArcadeGameCanvasProps> = ({ gameId, initialJoinCode }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const engineRef = useRef<BaseArcadeEngine | null>(null);
   const submittedRef = useRef(false);
 
-  const [mode, setMode] = useState<GameMode>('vs-ai');
+  const [mode, setMode] = useState<GameMode>(initialJoinCode ? 'online' : 'vs-ai');
   const [difficulty, setDifficulty] = useState<AIDifficulty>('medium');
+  const modeRef = useRef(mode);
+  const diffRef = useRef(difficulty);
+  modeRef.current = mode;
+  diffRef.current = difficulty;
+
+  const online = useOnlineRoom({
+    initialJoinCode,
+    onConnected: (role) => {
+      setMode('online');
+      const eng = engineRef.current;
+      if (!eng) return;
+      if (gameId === 'chess-3d') {
+        (eng as Chess3D).localSide = role === 'host' ? 'w' : 'b';
+      } else if (gameId === 'pool-8ball') {
+        (eng as Pool8Ball3D).localPlayerNum = role === 'host' ? 1 : 2;
+      }
+      eng.setMode('online');
+    },
+    onMessage: (msg) => {
+      const eng = engineRef.current;
+      if (!eng) return;
+      if (msg.type === 'chess_move' && gameId === 'chess-3d' && msg.move) {
+        (eng as Chess3D).applyRemoteMove(msg.move as { fr: number; fc: number; tr: number; tc: number });
+      } else if (msg.type === 'pool_shoot' && gameId === 'pool-8ball' && typeof msg.aimAngle === 'number' && typeof msg.shotPower === 'number') {
+        (eng as Pool8Ball3D).applyRemoteShot(msg.aimAngle, msg.shotPower);
+      } else if (msg.type === 'pool_sync' && gameId === 'pool-8ball' && msg.payload) {
+        (eng as Pool8Ball3D).applyRemoteSync(msg.payload as Parameters<Pool8Ball3D['applyRemoteSync']>[0]);
+      } else if (msg.type === 'rematch') {
+        submittedRef.current = false;
+        eng.reset();
+      }
+    },
+  });
   const [state, setState] = useState<ArcadeGameState>({
     gameId,
     headline: 'Loading Arena...',
@@ -84,21 +123,39 @@ export const ArcadeGameCanvas: React.FC<ArcadeGameCanvasProps> = ({ gameId }) =>
       }
       engine.mode = mode;
       engine.aiDifficulty = difficulty;
+      if (gameId === 'chess-3d') {
+        const chess = engine as Chess3D;
+        chess.localSide = online.role === 'guest' ? 'b' : 'w';
+        chess.onOnlineMove = (move) => online.send({ type: 'chess_move', move });
+      } else if (gameId === 'pool-8ball') {
+        const pool = engine as Pool8Ball3D;
+        pool.localPlayerNum = online.role === 'guest' ? 2 : 1;
+        pool.onOnlineShoot = (aimAngle, shotPower) => online.send({ type: 'pool_shoot', aimAngle, shotPower });
+        pool.onOnlineSync = (payload) => online.send({ type: 'pool_sync', payload });
+      }
       engine.onArcadeUpdate = (next) => {
         setState(next);
-        if (next.isGameOver && next.submitScoreValue > 0 && !submittedRef.current) {
+        mcpBridge.updateArcadeState(next);
+        if (next.isGameOver && !submittedRef.current) {
           submittedRef.current = true;
-          submitGameScore(next.gameId, next.submitScoreValue, { mode, difficulty });
+          submitGameScore(
+            next.gameId,
+            next.submitScoreValue,
+            { mode: modeRef.current, difficulty: diffRef.current },
+            next.submitScoreValue > 0 ? 'win' : 'loss'
+          );
         }
       };
       engine.init(containerRef.current);
       engineRef.current = engine;
+      mcpBridge.setArcadeEngine(engine);
     };
 
     mount();
 
     return () => {
       cancelled = true;
+      mcpBridge.setArcadeEngine(null);
       engineRef.current?.destroy();
       engineRef.current = null;
     };
@@ -116,12 +173,18 @@ export const ArcadeGameCanvas: React.FC<ArcadeGameCanvasProps> = ({ gameId }) =>
   const handleReset = () => {
     submittedRef.current = false;
     engineRef.current?.reset();
+    if (mode === 'online') online.send({ type: 'rematch' });
     soundEngine.playThud(0.2, 180);
   };
 
   const handleModeChange = (nextMode: GameMode) => {
     submittedRef.current = false;
     setMode(nextMode);
+    if (nextMode === 'online') {
+      online.setIsRoomOpen(true);
+    } else {
+      online.leaveRoom();
+    }
     engineRef.current?.setMode(nextMode);
     soundEngine.playPlace('X');
   };
@@ -209,6 +272,18 @@ export const ArcadeGameCanvas: React.FC<ArcadeGameCanvasProps> = ({ gameId }) =>
               </>
             )}
 
+            {state.supportsOnline && (
+              <button
+                onClick={() => handleModeChange('online')}
+                className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold transition-all ${
+                  mode === 'online' ? 'bg-emerald-400 text-black' : 'text-slate-300 hover:bg-white/10'
+                }`}
+              >
+                <Globe className="w-3.5 h-3.5" />
+                <span>{online.netState === 'connected' ? `Live (${online.roomCode})` : 'Online'}</span>
+              </button>
+            )}
+
             {state.supportsDifficulty && mode === 'vs-ai' && (
               <div className="flex items-center gap-1 pl-1 border-l border-white/10">
                 {(['easy', 'medium', 'hard'] as AIDifficulty[]).map((d) => (
@@ -292,6 +367,24 @@ export const ArcadeGameCanvas: React.FC<ArcadeGameCanvasProps> = ({ gameId }) =>
           <span>{state.controlsHint}</span>
         </div>
       </div>
+
+      <OnlineRoomModal
+        isOpen={online.isRoomOpen}
+        title="Online 1v1 Match"
+        gameParam={gameId}
+        roomCode={online.roomCode}
+        netState={online.netState}
+        netTransport={online.netTransport}
+        netMessage={online.netMessage}
+        initialJoinCode={initialJoinCode}
+        onHost={online.hostRoom}
+        onJoin={online.joinRoom}
+        onLeave={() => {
+          online.leaveRoom();
+          handleModeChange('vs-ai');
+        }}
+        onClose={() => online.setIsRoomOpen(false)}
+      />
     </div>
   );
 };

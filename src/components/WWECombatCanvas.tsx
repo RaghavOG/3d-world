@@ -77,10 +77,14 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
       const iWon = status.youAre === 2 ? status.winner === 'Player 2' : status.winner === 'Player 1';
       if (iWon) {
         const hpLeft = status.youAre === 2 ? status.p2Health : status.p1Health;
-        submitGameScore('wwe-fighters', Math.max(100, Math.round(350 + hpLeft * 4 + status.combo * 30)), {
-          mode: status.mode,
-          difficulty: status.difficulty,
-        });
+        submitGameScore(
+          'wwe-fighters',
+          Math.max(100, Math.round(350 + hpLeft * 4 + status.combo * 30)),
+          { mode: status.mode, difficulty: status.difficulty },
+          'win'
+        );
+      } else {
+        submitGameScore('wwe-fighters', 0, { mode: status.mode, difficulty: status.difficulty }, 'loss');
       }
     }
     prevWinnerRef.current = status.winner;

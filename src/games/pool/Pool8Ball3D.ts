@@ -53,6 +53,9 @@ export class Pool8Ball3D extends BaseArcadeEngine {
   private winner: 1 | 2 | null = null;
   private statusText = 'Drag back from the white cue ball to break!';
   private pocketedInTurn: number[] = [];
+  public localPlayerNum: 1 | 2 = 1;
+  public onOnlineShoot?: (aimAngle: number, shotPower: number) => void;
+  public onOnlineSync?: (payload: { balls: Array<{ num: number; x: number; z: number; pocketed: boolean }>; turn: 1 | 2; p1Group: 'solids' | 'stripes' | null; p2Group: 'solids' | 'stripes' | null }) => void;
 
   protected setupGame(): void {
     this.enableOrbit = false;
@@ -187,7 +190,9 @@ export class Pool8Ball3D extends BaseArcadeEngine {
 
   private updateAimVisuals() {
     const cue = this.balls[0];
-    const show = Boolean(cue && !cue.pocketed && !this.isMoving && !this.isOver && (this.mode === 'pass-and-play' || this.turn === 1));
+    const isMyOnlineTurn = this.mode === 'online' && this.turn === this.localPlayerNum;
+    const isLocalTurn = this.mode === 'pass-and-play' || (this.mode === 'vs-ai' && this.turn === 1) || isMyOnlineTurn;
+    const show = Boolean(cue && !cue.pocketed && !this.isMoving && !this.isOver && isLocalTurn);
     this.cueStick.visible = show;
     this.aimLine.visible = show;
     if (!show || !cue) return;
@@ -215,9 +220,40 @@ export class Pool8Ball3D extends BaseArcadeEngine {
     this.updateAimVisuals();
   }
 
-  public override triggerPrimaryAction(): void {
+  public applyRemoteShot(aimAngle: number, shotPower: number) {
+    if (this.isMoving || this.isOver) return;
+    this.aimAngle = aimAngle;
+    this.shotPower = shotPower;
+    this.triggerPrimaryAction(true);
+  }
+
+  public applyRemoteSync(payload: { balls: Array<{ num: number; x: number; z: number; pocketed: boolean }>; turn: 1 | 2; p1Group: 'solids' | 'stripes' | null; p2Group: 'solids' | 'stripes' | null }) {
+    for (const snap of payload.balls) {
+      const b = this.balls.find((item) => item.num === snap.num);
+      if (!b) continue;
+      b.x = snap.x;
+      b.z = snap.z;
+      b.vx = 0;
+      b.vz = 0;
+      b.pocketed = snap.pocketed;
+      b.mesh.visible = !snap.pocketed;
+      b.mesh.position.set(snap.x, BALL_R, snap.z);
+    }
+    this.isMoving = false;
+    this.turn = payload.turn;
+    this.p1Group = payload.p1Group;
+    this.p2Group = payload.p2Group;
+    this.updateAimVisuals();
+    this.emitState();
+  }
+
+  public override triggerPrimaryAction(fromRemote = false): void {
     const cue = this.balls[0];
     if (!cue || cue.pocketed || this.isMoving || this.isOver) return;
+    if (!fromRemote && this.mode === 'online' && this.turn !== this.localPlayerNum) return;
+    if (!fromRemote && this.mode === 'online') {
+      this.onOnlineShoot?.(this.aimAngle, this.shotPower);
+    }
     const speed = 4.0 + this.shotPower * 16.5;
     cue.vx = -Math.sin(this.aimAngle) * speed;
     cue.vz = -Math.cos(this.aimAngle) * speed;
@@ -416,6 +452,15 @@ export class Pool8Ball3D extends BaseArcadeEngine {
     this.updateAimVisuals();
     this.emitState();
 
+    if (this.mode === 'online') {
+      this.onOnlineSync?.({
+        balls: this.balls.map((b) => ({ num: b.num, x: b.x, z: b.z, pocketed: b.pocketed })),
+        turn: this.turn,
+        p1Group: this.p1Group,
+        p2Group: this.p2Group,
+      });
+    }
+
     if (this.mode === 'vs-ai' && this.turn === 2 && !this.isOver) {
       setTimeout(() => this.runAiTurn(), 550);
     }
@@ -438,7 +483,7 @@ export class Pool8Ball3D extends BaseArcadeEngine {
   }
 
   protected onGamePointerDown(_e: PointerEvent): void {
-    if (this.isMoving || this.isOver || (this.mode === 'vs-ai' && this.turn === 2)) return;
+    if (this.isMoving || this.isOver || (this.mode === 'vs-ai' && this.turn === 2) || (this.mode === 'online' && this.turn !== this.localPlayerNum)) return;
     this.draggingCue = true;
     this.aimFromPointer();
   }
@@ -461,7 +506,17 @@ export class Pool8Ball3D extends BaseArcadeEngine {
       gameId: 'pool-8ball',
       headline: this.isOver
         ? this.statusText
-        : `${this.turn === 1 ? 'Your Shot' : this.mode === 'vs-ai' ? 'AI Aiming...' : 'P2 Shot'} • 8-Ball Pool`,
+        : `${
+            this.mode === 'online'
+              ? this.turn === this.localPlayerNum
+                ? 'Your Shot (Online)'
+                : "Friend's Shot..."
+              : this.turn === 1
+              ? 'Your Shot'
+              : this.mode === 'vs-ai'
+              ? 'AI Aiming...'
+              : 'P2 Shot'
+          } • 8-Ball Pool`,
       subline: this.statusText,
       scorePrimary: 7 - p1Left,
       scoreSecondary: 7 - p2Left,
@@ -469,12 +524,13 @@ export class Pool8Ball3D extends BaseArcadeEngine {
       scoreLabelSecondary: `${this.mode === 'vs-ai' ? 'AI' : 'P2'} ${this.p2Group || 'Balls'}`,
       isGameOver: this.isOver,
       winnerText: this.isOver ? `Player ${this.winner} Wins 8-Ball!` : null,
-      submitScoreValue: this.winner === 1 ? 500 + p2Left * 40 : 0,
+      submitScoreValue: this.winner === (this.mode === 'online' ? this.localPlayerNum : 1) ? 500 + p2Left * 40 : 0,
       controlsHint: 'Drag Back from Cue Ball & Release to Shoot • Or A/D + Space',
       supportsDifficulty: true,
       supportsTwoPlayer: true,
+      supportsOnline: true,
       primaryActionLabel:
-        !this.isMoving && !this.isOver && (this.mode === 'pass-and-play' || this.turn === 1) ? 'Shoot Cue' : undefined,
+        !this.isMoving && !this.isOver && (this.mode === 'pass-and-play' || (this.mode === 'vs-ai' && this.turn === 1) || (this.mode === 'online' && this.turn === this.localPlayerNum)) ? 'Shoot Cue' : undefined,
     });
   }
 }

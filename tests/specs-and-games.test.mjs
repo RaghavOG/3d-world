@@ -194,6 +194,10 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
 
     const wweCanvasSource = readFileSync(new URL('../src/components/WWECombatCanvas.tsx', import.meta.url), 'utf8');
     assert.ok(wweCanvasSource.includes('playRingBell'), 'WWE online lobby must ring bell when opponent joins');
+
+    const mcpToolPlay = tools.find((t) => t.name === 'play_minigame');
+    assert.equal(mcpToolPlay.inputSchema.properties.gameId.enum.length, 11, 'MCP play_minigame must support all 11 games');
+    assert.ok(mcpToolPlay.inputSchema.properties.action.enum.includes('arcade_action') && mcpToolPlay.inputSchema.properties.action.enum.includes('chess_move'));
   });
 });
 
@@ -225,6 +229,20 @@ describe('City Landmarks & Game Venue Road Clearance', () => {
 
     const catalogSrc = readFileSync(new URL('../src/components/GameSelectorModal.tsx', import.meta.url), 'utf8');
     assert.ok(!catalogSrc.includes("status: 'Planned'") && !catalogSrc.includes("status: 'In Development'"), 'All 11 games in GameSelectorModal CATALOG must be Playable');
+
+    const { MAX_SCORE_BY_GAME } = await import('../src/lib/db.ts');
+    for (const st of GAME_STATION_COORDS) {
+      assert.ok(MAX_SCORE_BY_GAME[st.id] > 0, `MAX_SCORE_BY_GAME must define bound for ${st.id}`);
+    }
+
+    const scoresApiSrc = readFileSync(new URL('../src/app/api/scores/route.ts', import.meta.url), 'utf8');
+    assert.ok(scoresApiSrc.includes('prisma.userGameStat.upsert') && scoresApiSrc.includes('MAX_SCORE_BY_GAME'), '/api/scores must upsert UserGameStat and validate bounds');
+
+    const statsApiSrc = readFileSync(new URL('../src/app/api/stats/route.ts', import.meta.url), 'utf8');
+    assert.ok(statsApiSrc.includes('prisma.user.findUnique') && statsApiSrc.includes('winRate'), '/api/stats must summarize career winRate and UserGameStat');
+
+    const worldSrc = readFileSync(new URL('../src/games/world/LoungeWorld.ts', import.meta.url), 'utf8');
+    assert.ok(worldSrc.includes('updateRemoteFriend') && worldSrc.includes('getMultiplayerState'), 'LoungeWorld must support Co-Op online friend vehicle/avatar sync');
 
     const ids = new Set(CITY_LANDMARKS.map((l) => l.id));
     assert.equal(ids.size, 15, 'All 15 civic landmark IDs must be unique');

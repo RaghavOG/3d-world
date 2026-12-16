@@ -4,6 +4,8 @@ import type { LoungeWorld } from '@/games/world/LoungeWorld';
 import type { TicTacToe3D } from '@/games/tictactoe3d/TicTacToe3D';
 import type { Connect4_3D } from '@/games/connect4/Connect4_3D';
 import type { WWEFighter3D, AttackKind } from '@/games/wwe/WWEFighter3D';
+import type { BaseArcadeEngine, ArcadeGameState } from '@/games/ArcadeTypes';
+import type { Chess3D } from '@/games/chess/Chess3D';
 import type { AIDifficulty, GameId } from './types';
 import type { RivalMode } from '@/games/world/RivalAgentManager';
 
@@ -16,6 +18,8 @@ interface BridgeHandlers {
   tictactoe?: TicTacToe3D | null;
   connect4?: Connect4_3D | null;
   wwe?: WWEFighter3D | null;
+  arcade?: BaseArcadeEngine | null;
+  arcadeState?: ArcadeGameState | null;
 }
 
 class McpBrowserBridge {
@@ -126,6 +130,15 @@ class McpBrowserBridge {
 
   public setWWE(game: WWEFighter3D | null) {
     this.handlers.wwe = game;
+  }
+
+  public setArcadeEngine(engine: BaseArcadeEngine | null) {
+    this.handlers.arcade = engine;
+    if (!engine) this.handlers.arcadeState = null;
+  }
+
+  public updateArcadeState(state: ArcadeGameState | null) {
+    this.handlers.arcadeState = state;
   }
 
   /** Called right after renderer.render() in LoungeWorld / BaseGameEngine */
@@ -294,6 +307,7 @@ class McpBrowserBridge {
       wwe: wweSnap,
       tictactoe: tttSnap,
       connect4: c4Snap,
+      arcade: this.handlers.arcadeState ?? null,
     };
   }
 
@@ -441,6 +455,40 @@ class McpBrowserBridge {
       }
       if (action === 'combo_attack') {
         return this.executeWweCombo(p);
+      }
+      if (action === 'arcade_action') {
+        const eng = this.handlers.arcade;
+        if (!eng) return { ok: false, message: 'No arcade/sports engine active' };
+        const op = String(p.arcadeOp || 'trigger');
+        if (op === 'reset') {
+          eng.reset();
+          return { ok: true, message: 'Reset active arena' };
+        }
+        if (op === 'nudge') {
+          eng.nudgeControl(Number(p.x) || 0, Number(p.z) || 0);
+          return { ok: true, message: `Nudged control (${Number(p.x) || 0}, ${Number(p.z) || 0})` };
+        }
+        if (op === 'set_difficulty' && typeof p.difficulty === 'string') {
+          eng.setDifficulty(p.difficulty as AIDifficulty);
+          return { ok: true, message: `Set difficulty=${p.difficulty}` };
+        }
+        eng.triggerPrimaryAction();
+        return { ok: true, message: 'Executed primary arena action' };
+      }
+      if (action === 'chess_move') {
+        if (this.handlers.activeGameId !== 'chess-3d' || !this.handlers.arcade) {
+          return { ok: false, message: '3D Chess not active' };
+        }
+        const chess = this.handlers.arcade as Chess3D;
+        const fr = Number(p.fr);
+        const fc = Number(p.fc);
+        const tr = Number(p.tr);
+        const tc = Number(p.tc);
+        if ([fr, fc, tr, tc].some((n) => Number.isNaN(n))) {
+          return { ok: false, message: 'Provide numeric fr, fc, tr, tc (0..7)' };
+        }
+        chess.applyRemoteMove({ fr, fc, tr, tc });
+        return { ok: true, message: `Executed Chess move (${fr},${fc}) -> (${tr},${tc})` };
       }
       return { ok: false, message: `Unknown minigame action: ${action}` };
     }

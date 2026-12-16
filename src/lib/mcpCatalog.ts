@@ -64,8 +64,8 @@ export const MCP_TOOLS_CATALOG: McpToolDoc[] = [
     name: 'play_minigame',
     bridgeType: 'play_minigame',
     category: 'Minigames',
-    summary: 'Launch or exit 3D arenas and execute Tic-Tac-Toe moves, Connect 4 drops, WWE strikes/combos, or play_full_turn.',
-    examplePayload: { action: 'launch', gameId: 'connect4-3d' },
+    summary: 'Launch or exit any of 11 3D arenas and execute Tic-Tac-Toe, Connect 4, Chess moves, WWE combos, or arcade_action.',
+    examplePayload: { action: 'launch', gameId: 'chess-3d' },
   },
   {
     name: 'landmark_service (v2)',

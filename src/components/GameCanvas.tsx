@@ -3,12 +3,14 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { TicTacToe3D, GameStatus } from '@/games/tictactoe3d/TicTacToe3D';
 import { GameMode, AIDifficulty } from '@/lib/types';
-import { Bot, Users, Sparkles, RefreshCw, Trophy, ShieldAlert } from 'lucide-react';
+import { Bot, Users, Sparkles, RefreshCw, Trophy, ShieldAlert, Globe } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
 import { submitGameScore } from '@/lib/scoreClient';
+import { useOnlineRoom } from '@/lib/useOnlineRoom';
+import { OnlineRoomModal } from './OnlineRoomModal';
 
-export const GameCanvas: React.FC = () => {
+export const GameCanvas: React.FC<{ initialJoinCode?: string }> = ({ initialJoinCode }) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const gameRef = useRef<TicTacToe3D | null>(null);
 
@@ -22,8 +24,27 @@ export const GameCanvas: React.FC = () => {
     draws: 0,
   });
 
-  const [mode, setMode] = useState<GameMode>('vs-ai');
+  const [mode, setMode] = useState<GameMode>(initialJoinCode ? 'online' : 'vs-ai');
   const [difficulty, setDifficulty] = useState<AIDifficulty>('hard');
+
+  const online = useOnlineRoom({
+    initialJoinCode,
+    onConnected: (role) => {
+      setMode('online');
+      if (gameRef.current) {
+        gameRef.current.mode = 'online';
+        gameRef.current.localSymbol = role === 'host' ? 'X' : 'O';
+        gameRef.current.reset();
+      }
+    },
+    onMessage: (msg) => {
+      if (msg.type === 'ttt_move' && typeof msg.index === 'number') {
+        gameRef.current?.applyRemoteMove(msg.index);
+      } else if (msg.type === 'rematch') {
+        gameRef.current?.reset();
+      }
+    },
+  });
 
   useEffect(() => {
     if (!containerRef.current) return;
@@ -31,6 +52,9 @@ export const GameCanvas: React.FC = () => {
     const game = new TicTacToe3D();
     game.mode = mode;
     game.aiDifficulty = difficulty;
+    game.onOnlineMove = (index) => {
+      online.send({ type: 'ttt_move', index });
+    };
     game.onStateUpdate = (newStatus) => {
       setStatus(newStatus);
     };
@@ -49,15 +73,23 @@ export const GameCanvas: React.FC = () => {
   const prevWinnerRef = useRef<GameStatus['winner']>(null);
   useEffect(() => {
     if (status.winner && status.winner !== prevWinnerRef.current) {
-      if (status.winner === 'X') {
-        submitGameScore('tictactoe-3d', 250 + status.scoreX * 50, { mode, difficulty });
+      const mySym = mode === 'online' && online.role === 'guest' ? 'O' : 'X';
+      if (status.winner === mySym) {
+        submitGameScore('tictactoe-3d', 250 + (mySym === 'X' ? status.scoreX : status.scoreO) * 50, { mode, difficulty }, 'win');
+      } else if (status.winner !== 'draw') {
+        submitGameScore('tictactoe-3d', 0, { mode, difficulty }, 'loss');
       }
     }
     prevWinnerRef.current = status.winner;
-  }, [status.winner, status.scoreX, mode, difficulty]);
+  }, [status.winner, status.scoreX, status.scoreO, mode, difficulty, online.role]);
 
   const handleModeChange = (newMode: GameMode) => {
     setMode(newMode);
+    if (newMode === 'online') {
+      online.setIsRoomOpen(true);
+    } else {
+      online.leaveRoom();
+    }
     if (gameRef.current) {
       gameRef.current.mode = newMode;
       gameRef.current.reset();
@@ -77,6 +109,7 @@ export const GameCanvas: React.FC = () => {
   const handleReset = () => {
     if (gameRef.current) {
       gameRef.current.reset();
+      if (mode === 'online') online.send({ type: 'rematch' });
       soundEngine.playThud(0.2, 180);
     }
   };
@@ -170,6 +203,17 @@ export const GameCanvas: React.FC = () => {
               <Users className="w-3.5 h-3.5" />
               <span>2P Local</span>
             </button>
+            <button
+              onClick={() => handleModeChange('online')}
+              className={`flex items-center gap-1.5 px-3 py-1 rounded-lg text-xs font-semibold transition-all ${
+                mode === 'online'
+                  ? 'bg-emerald-400 text-black shadow-md'
+                  : 'text-slate-400 hover:text-white'
+              }`}
+            >
+              <Globe className="w-3.5 h-3.5" />
+              <span>{online.netState === 'connected' ? `Live (${online.roomCode})` : 'Online'}</span>
+            </button>
           </div>
 
           {/* Difficulty (only in AI mode) */}
@@ -236,6 +280,23 @@ export const GameCanvas: React.FC = () => {
           </div>
         </div>
       )}
+      <OnlineRoomModal
+        isOpen={online.isRoomOpen}
+        title="3D Tic-Tac-Toe Online"
+        gameParam="tictactoe-3d"
+        roomCode={online.roomCode}
+        netState={online.netState}
+        netTransport={online.netTransport}
+        netMessage={online.netMessage}
+        initialJoinCode={initialJoinCode}
+        onHost={online.hostRoom}
+        onJoin={online.joinRoom}
+        onLeave={() => {
+          online.leaveRoom();
+          handleModeChange('vs-ai');
+        }}
+        onClose={() => online.setIsRoomOpen(false)}
+      />
     </div>
   );
 };

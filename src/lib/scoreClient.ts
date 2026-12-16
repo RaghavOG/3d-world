@@ -13,12 +13,30 @@ export function getSavedPlayerName(): string {
   }
 }
 
+function nextWinStreak(gameId: GameId, outcome: 'win' | 'loss' | 'draw'): number {
+  if (typeof window === 'undefined') return outcome === 'win' ? 1 : 0;
+  try {
+    const key = `iraya_streak_${gameId}`;
+    const cur = Number(localStorage.getItem(key) || '0') || 0;
+    const next = outcome === 'win' ? cur + 1 : outcome === 'loss' ? 0 : cur;
+    localStorage.setItem(key, String(next));
+    return next;
+  } catch {
+    return outcome === 'win' ? 1 : 0;
+  }
+}
+
 export async function submitGameScore(
   gameId: GameId,
   score: number,
-  metadata?: Record<string, unknown>
+  metadata?: Record<string, unknown>,
+  outcome?: 'win' | 'loss' | 'draw'
 ): Promise<boolean> {
-  if (typeof window === 'undefined' || !Number.isFinite(score) || score <= 0) return false;
+  if (typeof window === 'undefined' || !Number.isFinite(score) || score < 0) return false;
+  const resolvedOutcome: 'win' | 'loss' | 'draw' = outcome ?? (score > 0 ? 'win' : 'draw');
+  if (resolvedOutcome === 'draw' && score <= 0) return false;
+
+  const streak = nextWinStreak(gameId, resolvedOutcome);
   try {
     const res = await fetch('/api/scores', {
       method: 'POST',
@@ -27,7 +45,8 @@ export async function submitGameScore(
         gameId,
         playerName: getSavedPlayerName(),
         score: Math.round(score),
-        metadata,
+        outcome: resolvedOutcome,
+        metadata: { ...(metadata || {}), streak },
       }),
     });
     return res.ok;

@@ -24,6 +24,8 @@ export class TicTacToe3D extends BaseGameEngine {
   // Game configuration
   public mode: GameMode = 'vs-ai';
   public aiDifficulty: AIDifficulty = 'hard';
+  public localSymbol: 'X' | 'O' = 'X';
+  public onOnlineMove?: (index: number) => void;
   public is3DMode: boolean = false; // 3x3 vs 3x3x3 Qubic
   public currentTurn: 'X' | 'O' = 'X';
   public isGameOver: boolean = false;
@@ -302,6 +304,7 @@ export class TicTacToe3D extends BaseGameEngine {
     if (deltaMove > 8) return;
 
     if (this.isGameOver || this.isAiThinking) return;
+    if (this.mode === 'online' && this.currentTurn !== this.localSymbol) return;
 
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const intersects = this.raycaster.intersectObjects(this.cellMeshes);
@@ -348,11 +351,19 @@ export class TicTacToe3D extends BaseGameEngine {
     return empty[0];
   }
 
-  public makeMove(index: number, symbol: 'X' | 'O') {
+  public applyRemoteMove(index: number) {
+    if (this.mode !== 'online') return;
+    this.makeMove(index, this.currentTurn, true);
+  }
+
+  public makeMove(index: number, symbol: 'X' | 'O', fromRemote = false) {
     if (this.board[index] !== null || this.isGameOver) return;
 
     this.board[index] = symbol;
     soundEngine.playPlace(symbol);
+    if (!fromRemote && this.mode === 'online') {
+      this.onOnlineMove?.(index);
+    }
 
     // Spawn 3D piece with drop animation
     const cellMesh = this.cellMeshes[index];

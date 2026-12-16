@@ -51,8 +51,9 @@ export default function Home() {
   const [isLeaderboardOpen, setIsLeaderboardOpen] = useState(false);
   const [playerName, setPlayerName] = useState('');
   const [isNameModalOpen, setIsNameModalOpen] = useState(false);
-  // Invite links look like /?join=ABCDE and drop the visitor straight into that WWE room
+  // Invite links look like /?join=ABCDE or /?join=ABCDE&game=chess-3d
   const [joinCode, setJoinCode] = useState<string | undefined>(undefined);
+  const [cityJoinCode, setCityJoinCode] = useState<string | undefined>(undefined);
 
   useEffect(() => {
     mcpBridge.start();
@@ -106,12 +107,23 @@ export default function Home() {
 
     if (savedName) setPlayerName(savedName);
 
-    const code = new URLSearchParams(window.location.search).get('join');
+    const params = new URLSearchParams(window.location.search);
+    const code = params.get('join');
+    const requestedGame = params.get('game');
     if (code) {
-      setJoinCode(code);
       window.history.replaceState(null, '', window.location.pathname);
-      setActiveGameId('wwe-fighters');
-      setViewMode('game');
+      if (requestedGame === 'city') {
+        setCityJoinCode(code);
+        setViewMode('world');
+      } else {
+        const targetGame: GameId =
+          requestedGame && CATALOG.some((g) => g.id === requestedGame)
+            ? (requestedGame as GameId)
+            : 'wwe-fighters';
+        setJoinCode(code);
+        setActiveGameId(targetGame);
+        setViewMode('game');
+      }
     } else if (!prompted && !savedName) {
       setIsNameModalOpen(true);
     }
@@ -183,6 +195,7 @@ export default function Home() {
           onLaunchGame={handleLaunchGame}
           playerName={playerName}
           externalOverlayOpen={isGamesOpen || isLeaderboardOpen || isNameModalOpen}
+          initialJoinCode={cityJoinCode}
         />
       ) : (
         <div className="relative w-full h-full min-h-screen">
@@ -199,11 +212,11 @@ export default function Home() {
           {activeGameId === 'wwe-fighters' ? (
             <WWECombatCanvas initialJoinCode={joinCode} />
           ) : activeGameId === 'connect4-3d' ? (
-            <Connect4Canvas />
+            <Connect4Canvas initialJoinCode={joinCode} />
           ) : activeGameId === 'tictactoe-3d' ? (
-            <GameCanvas />
+            <GameCanvas initialJoinCode={joinCode} />
           ) : (
-            <ArcadeGameCanvas gameId={activeGameId} />
+            <ArcadeGameCanvas gameId={activeGameId} initialJoinCode={joinCode} />
           )}
         </div>
       )}

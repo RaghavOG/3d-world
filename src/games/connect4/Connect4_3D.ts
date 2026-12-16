@@ -31,6 +31,8 @@ export class Connect4_3D extends BaseGameEngine {
   // Configuration
   public mode: GameMode = 'vs-ai';
   public aiDifficulty: AIDifficulty = 'hard';
+  public localPiece: 'YELLOW' | 'RED' = 'YELLOW';
+  public onOnlineDrop?: (col: number) => void;
   public currentTurn: 'YELLOW' | 'RED' = 'YELLOW';
   public isGameOver = false;
   public isAiThinking = false;
@@ -234,6 +236,7 @@ export class Connect4_3D extends BaseGameEngine {
     if (deltaMove > 8) return;
 
     if (this.isGameOver || this.isAiThinking) return;
+    if (this.mode === 'online' && this.currentTurn !== this.localPiece) return;
 
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.columnDropTriggers);
@@ -298,7 +301,12 @@ export class Connect4_3D extends BaseGameEngine {
     return validCols[0];
   }
 
-  public dropToken(col: number, piece: 'YELLOW' | 'RED') {
+  public applyRemoteDrop(col: number) {
+    if (this.mode !== 'online') return;
+    this.dropToken(col, this.currentTurn, true);
+  }
+
+  public dropToken(col: number, piece: 'YELLOW' | 'RED', fromRemote = false) {
     if (!this.canDrop(col) || this.isGameOver) return;
 
     const row = this.getLowestEmptyRow(col);
@@ -306,6 +314,9 @@ export class Connect4_3D extends BaseGameEngine {
 
     this.board[col][row] = piece;
     soundEngine.playPlace(piece === 'YELLOW' ? 'X' : 'O');
+    if (!fromRemote && this.mode === 'online') {
+      this.onOnlineDrop?.(col);
+    }
 
     // Create 3D Token
     const tokenGroup = new THREE.Group();

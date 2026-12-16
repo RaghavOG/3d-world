@@ -7,14 +7,9 @@ export type GameId =
   | 'darts-501'
   | 'mini-golf'
   | 'bowling'
-  | 'basketball'
-  | 'cornhole'
   | 'chess-3d'
   | 'pool-8ball'
-  | 'table-tennis'
-  | 'jenga-tower'
-  | 'labyrinth'
-  | 'carrom';
+  | 'table-tennis';
 
 export interface GameInfo {
   id: GameId;

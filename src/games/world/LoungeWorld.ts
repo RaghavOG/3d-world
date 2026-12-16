@@ -128,6 +128,22 @@ export class LoungeWorld {
   public onHintMessage?: (msg: string) => void;
   public onWorldReady?: () => void;
 
+  // Live Online Co-Op Friend inside 3D City
+  private remoteFriend: {
+    group: THREE.Group;
+    avatar: VoxelAvatar;
+    vehicle: VoxelVehicle;
+    carSpecId: string;
+    paintHex: number | null;
+    nameplate: THREE.Mesh;
+    playerName: string;
+    targetX: number;
+    targetZ: number;
+    targetYaw: number;
+    speed: number;
+    isDriving: boolean;
+  } | null = null;
+
   // Pointer dragging
   private activeCameraPointerId: number | null = null;
   private isPointerDown = false;
@@ -2302,6 +2318,7 @@ export class LoungeWorld {
     this.checkProximity();
     this.npcManager?.update(delta, activePos, this.camera.position, this.isDriving);
     this.rivalManager?.update(delta, activePos, this.camera.position, this.getAllRoadLanes());
+    this.updateRemoteFriendVisual(delta);
 
     // Multi-agent Spectator Camera override when watching an AI Rival
     const spectateTarget = this.rivalManager?.getSpectatedCameraTarget();
@@ -2639,6 +2656,143 @@ export class LoungeWorld {
         this.triggerLandmarkService('city-hospital');
       }
     }
+  }
+
+  public getMultiplayerState() {
+    const pos = this.isDriving && this.playerCar ? this.playerCar.group.position : this.playerPosition;
+    const yaw = this.isDriving && this.playerCar ? this.playerCar.group.rotation.y : this.avatar.group.rotation.y;
+    return {
+      playerName: 'Friend',
+      x: +pos.x.toFixed(2),
+      z: +pos.z.toFixed(2),
+      yaw: +yaw.toFixed(3),
+      speed: this.isDriving && this.playerCar ? +this.playerCar.speed.toFixed(2) : 0,
+      isDriving: this.isDriving,
+      carSpecId: this.activeSpec?.id || 'roadster-gt',
+      paintHex: this.playerCar?.currentAccentTint ?? null,
+    };
+  }
+
+  private buildFriendNameplate(label: string): THREE.Mesh {
+    const canvas = document.createElement('canvas');
+    canvas.width = 256;
+    canvas.height = 64;
+    const ctx = canvas.getContext('2d')!;
+    ctx.fillStyle = 'rgba(6, 18, 34, 0.9)';
+    ctx.strokeStyle = '#10b981';
+    ctx.lineWidth = 4;
+    ctx.beginPath();
+    ctx.roundRect(4, 4, 248, 56, 14);
+    ctx.fill();
+    ctx.stroke();
+    ctx.fillStyle = '#34d399';
+    ctx.font = 'bold 24px sans-serif';
+    ctx.textAlign = 'center';
+    ctx.textBaseline = 'middle';
+    ctx.fillText(`CO-OP • ${label.slice(0, 12)}`, 128, 34);
+    const tex = new THREE.CanvasTexture(canvas);
+    const mesh = new THREE.Mesh(
+      new THREE.PlaneGeometry(2.6, 0.65),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, side: THREE.DoubleSide })
+    );
+    mesh.position.y = 2.9;
+    return mesh;
+  }
+
+  public updateRemoteFriend(data: {
+    playerName: string;
+    x: number;
+    z: number;
+    yaw: number;
+    speed: number;
+    isDriving: boolean;
+    carSpecId: string;
+    paintHex?: number | null;
+  }) {
+    if (!this.remoteFriend) {
+      const group = new THREE.Group();
+      group.position.set(data.x, 0, data.z);
+      const avatar = new VoxelAvatar({
+        skinColor: 0xffdbac,
+        hoodieColor: 0x10b981,
+        pantsColor: 0x0f172a,
+        hairColor: 0x111827,
+        headphoneColor: 0x38bdf8,
+      });
+      const spec = CAR_SPECS.find((s) => s.id === data.carSpecId) || CAR_SPECS[0];
+      const vehicle = new VoxelVehicle(spec.color, { enableSpotLights: false });
+      if (data.paintHex) vehicle.applyAccentTint(data.paintHex);
+      const nameplate = this.buildFriendNameplate(data.playerName || 'Friend');
+      group.add(avatar.group, vehicle.group, nameplate);
+      this.scene.add(group);
+      this.remoteFriend = {
+        group,
+        avatar,
+        vehicle,
+        carSpecId: spec.id,
+        paintHex: data.paintHex ?? null,
+        nameplate,
+        playerName: data.playerName || 'Friend',
+        targetX: data.x,
+        targetZ: data.z,
+        targetYaw: data.yaw,
+        speed: data.speed,
+        isDriving: data.isDriving,
+      };
+    }
+
+    const rf = this.remoteFriend;
+    rf.targetX = data.x;
+    rf.targetZ = data.z;
+    rf.targetYaw = data.yaw;
+    rf.speed = data.speed;
+    rf.isDriving = data.isDriving;
+    if (data.paintHex !== undefined && data.paintHex !== rf.paintHex) {
+      rf.paintHex = data.paintHex ?? null;
+      if (data.paintHex) rf.vehicle.applyAccentTint(data.paintHex);
+    }
+  }
+
+  public clearRemoteFriend() {
+    if (!this.remoteFriend) return;
+    this.scene.remove(this.remoteFriend.group);
+    this.remoteFriend = null;
+  }
+
+  public getRemoteFriendDistance(): number | null {
+    if (!this.remoteFriend) return null;
+    const pos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
+    return Math.round(pos.distanceTo(this.remoteFriend.group.position));
+  }
+
+  public warpToRemoteFriend() {
+    if (!this.remoteFriend) return;
+    const p = this.remoteFriend.group.position;
+    this.teleportToPosition(p.x + 4.5, 0, p.z + 4.5);
+  }
+
+  private updateRemoteFriendVisual(delta: number) {
+    const rf = this.remoteFriend;
+    if (!rf) return;
+    const alpha = Math.min(1, delta * 12);
+    rf.group.position.x += (rf.targetX - rf.group.position.x) * alpha;
+    rf.group.position.z += (rf.targetZ - rf.group.position.z) * alpha;
+
+    // Shortest-angle yaw lerp
+    let diff = rf.targetYaw - rf.group.rotation.y;
+    while (diff > Math.PI) diff -= Math.PI * 2;
+    while (diff < -Math.PI) diff += Math.PI * 2;
+    rf.group.rotation.y += diff * alpha;
+
+    rf.vehicle.group.visible = rf.isDriving;
+    rf.avatar.group.visible = !rf.isDriving;
+    if (rf.isDriving) {
+      rf.vehicle.update(delta, rf.speed, 0, false);
+    } else {
+      const moving = Math.hypot(rf.targetX - rf.group.position.x, rf.targetZ - rf.group.position.z) > 0.04;
+      rf.avatar.update(delta, moving, true, false);
+    }
+    rf.nameplate.lookAt(this.camera.position);
   }
 
   public destroy() {

@@ -31,6 +31,8 @@ export class Chess3D extends BaseArcadeEngine {
   private winnerColor: Color | 'draw' | null = null;
   private moveCount = 0;
   private downPos = { x: 0, y: 0 };
+  public localSide: Color = 'w';
+  public onOnlineMove?: (m: { fr: number; fc: number; tr: number; tc: number }) => void;
 
   protected setupGame(): void {
     this.enableOrbit = true;
@@ -341,10 +343,18 @@ export class Chess3D extends BaseArcadeEngine {
     return bestMove;
   }
 
-  private commitMove(m: Move) {
+  public applyRemoteMove(m: { fr: number; fc: number; tr: number; tc: number }) {
+    if (this.mode !== 'online') return;
+    this.commitMove(m, true);
+  }
+
+  private commitMove(m: Move, fromRemote = false) {
     const captured = Boolean(this.board[m.tr][m.tc]);
     this.board = this.cloneAndApply(this.board, m);
     this.moveCount++;
+    if (!fromRemote && this.mode === 'online') {
+      this.onOnlineMove?.(m);
+    }
     this.selected = null;
     this.legalFromSelected = [];
     this.turn = this.turn === 'w' ? 'b' : 'w';
@@ -391,6 +401,7 @@ export class Chess3D extends BaseArcadeEngine {
   protected onGamePointerUp(e: PointerEvent): void {
     const moved = Math.hypot(e.clientX - this.downPos.x, e.clientY - this.downPos.y);
     if (moved > 8 || this.isOver || this.isAiThinking) return;
+    if (this.mode === 'online' && this.turn !== this.localSide) return;
 
     this.raycaster.setFromCamera(this.pointer, this.camera);
     const hits = this.raycaster.intersectObjects(this.squares, false);
@@ -424,6 +435,8 @@ export class Chess3D extends BaseArcadeEngine {
         ? this.winnerText || 'Game Over'
         : this.isAiThinking
         ? 'AI Black is thinking...'
+        : this.mode === 'online'
+        ? `${this.turn === 'w' ? 'White' : 'Black'} to Move (${this.turn === this.localSide ? 'Your Turn' : "Friend's Turn"})${inCheck ? ' • CHECK!' : ''}`
         : `${this.turn === 'w' ? 'White' : 'Black'} to Move${inCheck ? ' • CHECK!' : ''}`,
       subline: 'Click a piece to see green legal moves. Drag background to orbit.',
       scorePrimary: Math.ceil(this.moveCount / 2),
@@ -432,10 +445,14 @@ export class Chess3D extends BaseArcadeEngine {
       scoreLabelSecondary: 'Legal Moves',
       isGameOver: this.isOver,
       winnerText: this.winnerText,
-      submitScoreValue: this.winnerColor === 'w' ? Math.max(200, 750 - this.moveCount * 6) : 0,
+      submitScoreValue:
+        this.winnerColor === (this.mode === 'online' ? this.localSide : 'w')
+          ? Math.max(200, 750 - this.moveCount * 6)
+          : 0,
       controlsHint: 'Click Piece -> Click Highlighted Square • Drag to Orbit 3D Board',
       supportsDifficulty: true,
       supportsTwoPlayer: true,
+      supportsOnline: true,
     });
   }
 }

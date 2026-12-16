@@ -87,12 +87,13 @@ export function normaliseRoomCode(raw: string): string {
   return raw.toUpperCase().replace(/[^A-Z0-9]/g, '').slice(0, 5);
 }
 
-export function buildInviteLink(code: string): string {
+export function buildInviteLink(code: string, game?: string): string {
   if (typeof window === 'undefined') return '';
   const url = new URL(window.location.href);
   url.search = '';
   url.hash = '';
   url.searchParams.set('join', code);
+  if (game) url.searchParams.set('game', game);
   return url.toString();
 }
 
