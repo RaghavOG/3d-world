@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Navbar } from '@/components/Navbar';
 import { GameSelectorModal } from '@/components/GameSelectorModal';
@@ -141,10 +141,10 @@ export default function Home() {
     setIsNameModalOpen(false);
   };
 
-  const handleLaunchGame = (gameId: GameId) => {
+  const handleLaunchGame = useCallback((gameId: GameId) => {
     setActiveGameId(gameId);
     setViewMode('game');
-  };
+  }, []);
 
   const handleReturnToLounge = () => {
     soundEngine.playThud(0.2, 160);
@@ -178,7 +178,11 @@ export default function Home() {
 
       {/* Main Viewport */}
       {viewMode === 'world' ? (
-        <WorldCanvas onLaunchGame={handleLaunchGame} playerName={playerName} />
+        <WorldCanvas
+          onLaunchGame={handleLaunchGame}
+          playerName={playerName}
+          externalOverlayOpen={isGamesOpen || isLeaderboardOpen || isNameModalOpen}
+        />
       ) : (
         <div className="relative w-full h-full min-h-screen">
           {/* Back to 3D World Lounge Button */}

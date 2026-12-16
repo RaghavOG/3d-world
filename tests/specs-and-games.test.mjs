@@ -186,6 +186,9 @@ describe('IRAYA MCP Server JSON-RPC Protocol', () => {
     const v2ToolNames = v2Lines[1].result.tools.map((t) => t.name);
     assert.ok(v2ToolNames.includes('get_world_numbers') && v2ToolNames.includes('get_radar_map') && v2ToolNames.includes('landmark_service'));
 
+    const worldCanvasSource = readFileSync(new URL('../src/components/WorldCanvas.tsx', import.meta.url), 'utf8');
+    assert.ok(worldCanvasSource.includes('onLaunchGameRef') && !worldCanvasSource.includes('}, [onLaunchGame]);'), 'WorldCanvas init useEffect must not re-run when parent opens Ranks or modals');
+
     const wweSource = readFileSync(new URL('../src/games/wwe/WWEFighter3D.ts', import.meta.url), 'utf8');
     assert.ok(wweSource.includes('uppercut') && wweSource.includes("play('taunt'"), 'WWE must support 3-hit uppercut combo and entrance taunt');
 

@@ -17,11 +17,18 @@ import { mcpBridge } from '@/lib/mcpBridge';
 interface WorldCanvasProps {
   onLaunchGame: (gameId: GameId) => void;
   playerName?: string;
+  externalOverlayOpen?: boolean;
 }
 
-export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerName = '' }) => {
+export const WorldCanvas: React.FC<WorldCanvasProps> = ({
+  onLaunchGame,
+  playerName = '',
+  externalOverlayOpen = false,
+}) => {
   const containerRef = useRef<HTMLDivElement>(null);
   const worldRef = useRef<LoungeWorld | null>(null);
+  const onLaunchGameRef = useRef(onLaunchGame);
+  onLaunchGameRef.current = onLaunchGame;
 
   const [nearbyStation, setNearbyStation] = useState<StationData | null>(null);
   const [nearbyLandmark, setNearbyLandmark] = useState<CityLandmarkDef | null>(null);
@@ -172,10 +179,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
       if (e.code === 'KeyE') {
         if (world.currentNearbyStation && world.currentNearbyStation.status === 'Playable') {
           soundEngine.playPlace('X');
-          onLaunchGame(world.currentNearbyStation.id);
+          onLaunchGameRef.current(world.currentNearbyStation.id);
         } else if (world.npcManager?.currentNearbyNpc?.actionGameId) {
           soundEngine.playPlace('X');
-          onLaunchGame(world.npcManager.currentNearbyNpc.actionGameId);
+          onLaunchGameRef.current(world.npcManager.currentNearbyNpc.actionGameId);
         } else if (world.npcManager?.currentNearbyNpc?.actionLandmarkId) {
           world.triggerLandmarkService(world.npcManager.currentNearbyNpc.actionLandmarkId);
         } else if (world.currentNearbyLandmark) {
@@ -207,15 +214,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({ onLaunchGame, playerNa
       worldRef.current = null;
       mcpBridge.setWorld(null);
     };
-  }, [onLaunchGame]);
+  }, []);
 
   useEffect(() => {
     worldRef.current?.setPlayerName(playerName);
   }, [playerName]);
 
   useEffect(() => {
-    worldRef.current?.setInputPaused(isMapOpen || isGarageOpen);
-  }, [isMapOpen, isGarageOpen]);
+    worldRef.current?.setInputPaused(isMapOpen || isGarageOpen || externalOverlayOpen);
+  }, [isMapOpen, isGarageOpen, externalOverlayOpen]);
 
   const handleToggleCar = () => {
     if (worldRef.current) {
