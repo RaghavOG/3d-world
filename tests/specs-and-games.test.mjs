@@ -216,12 +216,15 @@ describe('Online Netplay ICE/TURN & Relay Fallback', () => {
 });
 
 describe('City Landmarks & Game Venue Road Clearance', () => {
-  it('places 15 civic landmarks + 8 game venues clear of grid roads, Ring Boulevard, and each other', async () => {
+  it('places 15 civic landmarks + all 11 game venues clear of grid roads, Ring Boulevard, and each other', async () => {
     const { CITY_LANDMARKS, GAME_STATION_COORDS } = await import('../src/games/world/CityLandmarks.ts');
     const { isNearRing } = await import('../src/games/world/RingRoad.ts');
 
     assert.equal(CITY_LANDMARKS.length, 15);
-    assert.equal(GAME_STATION_COORDS.length, 8);
+    assert.equal(GAME_STATION_COORDS.length, 11);
+
+    const catalogSrc = readFileSync(new URL('../src/components/GameSelectorModal.tsx', import.meta.url), 'utf8');
+    assert.ok(!catalogSrc.includes("status: 'Planned'") && !catalogSrc.includes("status: 'In Development'"), 'All 11 games in GameSelectorModal CATALOG must be Playable');
 
     const ids = new Set(CITY_LANDMARKS.map((l) => l.id));
     assert.equal(ids.size, 15, 'All 15 civic landmark IDs must be unique');

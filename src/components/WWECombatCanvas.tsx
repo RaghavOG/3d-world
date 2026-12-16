@@ -5,6 +5,7 @@ import { WWEFighter3D, CombatStatus } from '@/games/wwe/WWEFighter3D';
 import { NetSession, NetState, NetTransport, buildInviteLink, normaliseRoomCode } from '@/lib/netplay';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
+import { submitGameScore } from '@/lib/scoreClient';
 import { AIDifficulty } from '@/lib/types';
 import {
   Shield, Zap, Trophy, Flame, Bot, Users, Globe, Copy, Check, Link2, ArrowLeft, Loader2,
@@ -69,6 +70,31 @@ export const WWECombatCanvas: React.FC<WWECombatCanvasProps> = ({ initialJoinCod
       gameRef.current = null;
     };
   }, []);
+
+  const prevWinnerRef = useRef<CombatStatus['winner']>(null);
+  useEffect(() => {
+    if (status.winner && status.winner !== prevWinnerRef.current) {
+      const iWon = status.youAre === 2 ? status.winner === 'Player 2' : status.winner === 'Player 1';
+      if (iWon) {
+        const hpLeft = status.youAre === 2 ? status.p2Health : status.p1Health;
+        submitGameScore('wwe-fighters', Math.max(100, Math.round(350 + hpLeft * 4 + status.combo * 30)), {
+          mode: status.mode,
+          difficulty: status.difficulty,
+        });
+      }
+    }
+    prevWinnerRef.current = status.winner;
+  }, [status.winner, status.youAre, status.p1Health, status.p2Health, status.combo, status.mode, status.difficulty]);
+
+  useEffect(() => {
+    const handleReset = () => {
+      if (status.mode !== 'online') {
+        gameRef.current?.startMatch(status.mode === 'pass-and-play' ? 'pass-and-play' : 'vs-ai', difficulty);
+      }
+    };
+    window.addEventListener('iraya:reset', handleReset);
+    return () => window.removeEventListener('iraya:reset', handleReset);
+  }, [status.mode, difficulty]);
 
   const leaveOnline = useCallback(() => {
     sessionRef.current?.dispose();

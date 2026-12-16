@@ -51,6 +51,9 @@ const SHORT_LABELS: Record<string, string> = {
   'air-hockey': 'Air Hockey',
   bowling: 'Bowling',
   'pool-8ball': '8-Ball Pool',
+  'darts-501': 'Darts 501',
+  'mini-golf': 'Mini Golf',
+  'table-tennis': 'Ping-Pong',
 };
 
 export const WorldMapModal: React.FC<WorldMapModalProps> = ({
@@ -698,10 +701,22 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                       ? 'Cyber tabletop pavilion with metallic holographic pieces, Minimax AI difficulty levels, and 3D spatial camera controls.'
                       : selectedStation.id === 'connect4-3d'
                       ? 'Vertical gravity-dropping 4-in-a-row checkers with realistic drop physics and multi-tier tactical opponent AI.'
+                      : selectedStation.id === 'chess-3d'
+                      ? 'Sculpted 3D chess pavilion with legal move highlights, checkmate detection, and tactical AI.'
+                      : selectedStation.id === 'tower-stacker'
+                      ? 'Precision 3D block stacker with overhang slice debris physics and combo snap bonuses.'
+                      : selectedStation.id === 'air-hockey'
+                      ? 'High-speed neon air hockey table with goalie/attacker AI and paddle momentum physics.'
+                      : selectedStation.id === 'darts-501'
+                      ? 'Championship 20-sector sisal dartboard with double/triple rings, bullseye, and 501 checkout rules.'
+                      : selectedStation.id === 'mini-golf'
+                      ? '3-hole 3D putting course with bank walls, bumper obstacles, and slingshot power aiming.'
                       : selectedStation.id === 'bowling'
-                      ? 'Ten-pin hardwood bowling alleys with spin physics and pin collision dynamics.'
+                      ? 'Ten-pin hardwood bowling alleys with spin physics and pin chain-reaction toppling.'
                       : selectedStation.id === 'pool-8ball'
-                      ? 'Championship 8-ball billiards hall with cue power gauge, rail cushions, and pocket trajectory guides.'
+                      ? 'Championship 8-ball billiards hall with cue power pullback, solid/stripe rules, and pocket physics.'
+                      : selectedStation.id === 'table-tennis'
+                      ? 'Fast-paced 3D ping-pong arena with slice angle returns and 11-point match rallies.'
                       : 'High-tech gaming lounge hub with immersive 3D multiplayer mini-games.'}
                   </p>
                 </div>

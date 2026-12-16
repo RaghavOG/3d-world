@@ -828,6 +828,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             { id: 'chess-3d', name: 'Chess Pavilion', icon: '♟️' },
             { id: 'bowling', name: 'Bowling Palace', icon: '🎳' },
             { id: 'pool-8ball', name: 'Billiards Club', icon: '🎱' },
+            { id: 'air-hockey', name: 'Air Hockey', icon: '🏒' },
+            { id: 'mini-golf', name: 'Mini Golf', icon: '⛳' },
           ].map((item) => (
             <button
               key={item.id}

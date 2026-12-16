@@ -46,7 +46,7 @@ export const CATALOG: GameInfo[] = [
     title: '3D Tower Stacker',
     category: 'Tabletop',
     difficulty: 'Easy',
-    status: 'In Development',
+    status: 'Playable',
     description: 'Precision slice-and-stack blocks with dynamic color gradients.',
     icon: '🧱',
   },
@@ -55,7 +55,7 @@ export const CATALOG: GameInfo[] = [
     title: '3D Air Hockey',
     category: 'Sports & Physics',
     difficulty: 'Easy',
-    status: 'In Development',
+    status: 'Playable',
     description: 'Frictionless air table with rubber rail bounces and goalie AI.',
     icon: '🏒',
   },
@@ -64,8 +64,8 @@ export const CATALOG: GameInfo[] = [
     title: 'Darts 501',
     category: 'Target & Alley',
     difficulty: 'Easy',
-    status: 'In Development',
-    description: 'Official bristle dartboard with flight arc physics and double-out finishes.',
+    status: 'Playable',
+    description: 'Official bristle dartboard with flight arc physics and 501 checkout.',
     icon: '🎯',
   },
   {
@@ -73,8 +73,8 @@ export const CATALOG: GameInfo[] = [
     title: '3D Mini Golf',
     category: 'Sports & Physics',
     difficulty: 'Medium',
-    status: 'Planned',
-    description: 'Putting green with slopes, bumpers, sand traps, and drag power gauge.',
+    status: 'Playable',
+    description: 'Putting green with bank walls, bumpers, and drag power gauge.',
     icon: '⛳',
   },
   {
@@ -82,7 +82,7 @@ export const CATALOG: GameInfo[] = [
     title: 'Ten-Pin Bowling',
     category: 'Target & Alley',
     difficulty: 'Medium',
-    status: 'Planned',
+    status: 'Playable',
     description: 'Polished hardwood lane with hook swipe gestures and multi-pin chain reactions.',
     icon: '🎳',
   },
@@ -91,8 +91,8 @@ export const CATALOG: GameInfo[] = [
     title: '3D Chess',
     category: 'Tabletop',
     difficulty: 'Medium',
-    status: 'Planned',
-    description: 'Procedurally lathed marble/wood pieces with legal moves engine and AI.',
+    status: 'Playable',
+    description: 'Procedurally sculpted 3D pieces with full legal moves engine and AI.',
     icon: '♟️',
   },
   {
@@ -100,8 +100,8 @@ export const CATALOG: GameInfo[] = [
     title: '8-Ball Pool',
     category: 'Sports & Physics',
     difficulty: 'Advanced',
-    status: 'Planned',
-    description: 'Full billiards simulation with cue stick pull, English spin, and pocket drops.',
+    status: 'Playable',
+    description: 'Full billiards simulation with cue stick pull, pocket drops, and AI.',
     icon: '🎱',
   },
   {
@@ -109,7 +109,7 @@ export const CATALOG: GameInfo[] = [
     title: 'Table Tennis',
     category: 'Sports & Physics',
     difficulty: 'Advanced',
-    status: 'Planned',
+    status: 'Playable',
     description: 'High-speed ping pong with paddle slice angles and rally physics.',
     icon: '🏓',
   },
@@ -132,7 +132,7 @@ export const GameSelectorModal: React.FC<GameSelectorModalProps> = ({
             <span className="text-xl">🏆</span>
             <div>
               <h2 className="text-lg font-black text-white">IRAYA 3D Lounge</h2>
-              <p className="text-xs text-slate-400">3 Playable 3D Arenas • {CATALOG.length} Total Hubs</p>
+              <p className="text-xs text-slate-400">{CATALOG.length} Playable 3D Arenas • All Hubs Ready</p>
             </div>
           </div>
           <div className="flex items-center gap-2">

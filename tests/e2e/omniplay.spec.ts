@@ -222,6 +222,15 @@ test.describe('IRAYA 3D - Automated E2E Suite', () => {
     await expect(page.getByText('WWE ARENA')).toBeVisible();
     await page.getByRole('button', { name: /Exit to 3D City/i }).click();
 
+    // Launch each newly completed arcade/sports game and verify clean mount & HUD
+    for (const gameTitle of ['3D Tower Stacker', '3D Air Hockey', 'Darts 501', '3D Mini Golf', 'Ten-Pin Bowling', '3D Chess', '8-Ball Pool', 'Table Tennis']) {
+      await page.getByRole('button', { name: /3D City & Drive/i }).click();
+      await page.getByText(gameTitle).first().click();
+      await expect(page.getByRole('button', { name: /Exit to 3D City/i })).toBeVisible();
+      await expect(page.locator('canvas').first()).toBeVisible();
+      await page.getByRole('button', { name: /Exit to 3D City/i }).click();
+    }
+
     expect(pageErrors).toEqual([]);
   });
 

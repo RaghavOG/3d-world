@@ -3,7 +3,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import dynamic from 'next/dynamic';
 import { Navbar } from '@/components/Navbar';
-import { GameSelectorModal } from '@/components/GameSelectorModal';
+import { GameSelectorModal, CATALOG } from '@/components/GameSelectorModal';
 import { LeaderboardModal } from '@/components/LeaderboardModal';
 import { NamePromptModal } from '@/components/NamePromptModal';
 import { GameId } from '@/lib/types';
@@ -38,6 +38,10 @@ const WWECombatCanvas = dynamic(
 const Connect4Canvas = dynamic(
   () => import('@/components/Connect4Canvas').then((m) => m.Connect4Canvas),
   { ssr: false, loading: () => <ArenaLoader label="Loading 3D Connect 4..." /> }
+);
+const ArcadeGameCanvas = dynamic(
+  () => import('@/components/ArcadeGameCanvas').then((m) => m.ArcadeGameCanvas),
+  { ssr: false, loading: () => <ArenaLoader label="Loading 3D Game Arena..." /> }
 );
 
 export default function Home() {
@@ -154,10 +158,7 @@ export default function Home() {
 
   const getGameTitle = () => {
     if (viewMode === 'world') return '3D City & Drive';
-    if (activeGameId === 'wwe-fighters') return '3D WWE Fighters';
-    if (activeGameId === 'connect4-3d') return '3D Connect 4';
-    if (activeGameId === 'tictactoe-3d') return '3D Tic-Tac-Toe';
-    return '3D Game Arena';
+    return CATALOG.find((g) => g.id === activeGameId)?.title || '3D Game Arena';
   };
 
   return (
@@ -199,8 +200,10 @@ export default function Home() {
             <WWECombatCanvas initialJoinCode={joinCode} />
           ) : activeGameId === 'connect4-3d' ? (
             <Connect4Canvas />
-          ) : (
+          ) : activeGameId === 'tictactoe-3d' ? (
             <GameCanvas />
+          ) : (
+            <ArcadeGameCanvas gameId={activeGameId} />
           )}
         </div>
       )}
@@ -220,6 +223,7 @@ export default function Home() {
         isOpen={isLeaderboardOpen}
         onClose={() => setIsLeaderboardOpen(false)}
         currentGameTitle={getGameTitle()}
+        activeGameId={activeGameId}
       />
 
       <NamePromptModal

@@ -6,6 +6,7 @@ import { GameMode, AIDifficulty } from '@/lib/types';
 import { Bot, Users, Sparkles, RefreshCw, Trophy } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
+import { submitGameScore } from '@/lib/scoreClient';
 
 export const Connect4Canvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -44,6 +45,16 @@ export const Connect4Canvas: React.FC = () => {
       gameRef.current = null;
     };
   }, []);
+
+  const prevWinnerRef = useRef<Connect4Status['winner']>(null);
+  useEffect(() => {
+    if (status.winner && status.winner !== prevWinnerRef.current) {
+      if (status.winner === 'YELLOW') {
+        submitGameScore('connect4-3d', 300 + status.scoreYellow * 75, { mode, difficulty });
+      }
+    }
+    prevWinnerRef.current = status.winner;
+  }, [status.winner, status.scoreYellow, mode, difficulty]);
 
   const handleModeChange = (newMode: GameMode) => {
     setMode(newMode);

@@ -6,6 +6,7 @@ import { GameMode, AIDifficulty } from '@/lib/types';
 import { Bot, Users, Sparkles, RefreshCw, Trophy, ShieldAlert } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
+import { submitGameScore } from '@/lib/scoreClient';
 
 export const GameCanvas: React.FC = () => {
   const containerRef = useRef<HTMLDivElement>(null);
@@ -44,6 +45,16 @@ export const GameCanvas: React.FC = () => {
       gameRef.current = null;
     };
   }, []);
+
+  const prevWinnerRef = useRef<GameStatus['winner']>(null);
+  useEffect(() => {
+    if (status.winner && status.winner !== prevWinnerRef.current) {
+      if (status.winner === 'X') {
+        submitGameScore('tictactoe-3d', 250 + status.scoreX * 50, { mode, difficulty });
+      }
+    }
+    prevWinnerRef.current = status.winner;
+  }, [status.winner, status.scoreX, mode, difficulty]);
 
   const handleModeChange = (newMode: GameMode) => {
     setMode(newMode);

@@ -318,6 +318,9 @@ export const GAME_STATION_COORDS: ReadonlyArray<{ id: string; x: number; z: numb
   { id: 'air-hockey', x: 155, z: -78 },
   { id: 'bowling', x: 155, z: 82 },
   { id: 'pool-8ball', x: -15, z: -155 },
+  { id: 'darts-501', x: -18, z: 128 },
+  { id: 'mini-golf', x: 112, z: -160 },
+  { id: 'table-tennis', x: -160, z: 118 },
 ];
 
 /** Fast spatial check used by CityGenerator so filler lots never overlap any civic landmark. */

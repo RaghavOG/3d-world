@@ -57,6 +57,9 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
     'air-hockey': '🏒',
     bowling: '🎳',
     'pool-8ball': '🎱',
+    'darts-501': '🎯',
+    'mini-golf': '⛳',
+    'table-tennis': '🏓',
   };
   const buildings = GAME_STATION_COORDS.map((st) => ({
     x: st.x,
