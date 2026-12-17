@@ -325,6 +325,14 @@ export class VehiclePhysics {
     this.lastGearIdx = 0;
   }
 
+  public launchVertical(upSpeed: number, boostFwd: number = 0) {
+    if (!this.body) return;
+    const lv = this.body.linvel();
+    const fx = Math.sin(this.currentYaw);
+    const fz = Math.cos(this.currentYaw);
+    this.body.setLinvel({ x: lv.x + fx * boostFwd, y: Math.max(lv.y, upSpeed), z: lv.z + fz * boostFwd }, true);
+  }
+
   public destroy() {
     if (this.body) {
       this.physics.removeRigidBody(this.body);

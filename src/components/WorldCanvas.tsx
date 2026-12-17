@@ -73,6 +73,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   const [nearbySparRival, setNearbySparRival] = useState<RivalSnapshot | null>(null);
   const [friendDistM, setFriendDistM] = useState<number | null>(null);
   const [friendLabel, setFriendLabel] = useState<string>('Friend');
+  const [friendMarker, setFriendMarker] = useState<{ x: number; z: number; label: string } | null>(null);
+  const [waypoint, setWaypoint] = useState<{ x: number; z: number; label: string } | null>(null);
   const [isWorldLoading, setIsWorldLoading] = useState(true);
 
   const cityOnline = useOnlineRoom({
@@ -80,11 +82,14 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onMessage: (msg) => {
       if (msg.type === 'city_pose' && worldRef.current) {
         const fname = typeof msg.playerName === 'string' && msg.playerName ? msg.playerName : 'Friend';
+        const fx = Number(msg.x) || 40;
+        const fz = Number(msg.z) || 145;
         setFriendLabel(fname);
+        setFriendMarker({ x: fx, z: fz, label: fname });
         worldRef.current.updateRemoteFriend({
           playerName: fname,
-          x: Number(msg.x) || 40,
-          z: Number(msg.z) || 145,
+          x: fx,
+          z: fz,
           yaw: Number(msg.yaw) || 0,
           speed: Number(msg.speed) || 0,
           isDriving: Boolean(msg.isDriving),
@@ -96,6 +101,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     onClosed: () => {
       worldRef.current?.clearRemoteFriend();
       setFriendDistM(null);
+      setFriendMarker(null);
     },
   });
 
@@ -147,6 +153,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     };
     world.onOpenGarageModal = () => {
       setIsGarageOpen(true);
+    };
+    world.onWaypointArrived = () => {
+      setWaypoint(null);
     };
 
     world.init(containerRef.current);
@@ -336,6 +345,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         speed={speed}
         rivals={rivals.map((r) => ({ id: r.id, name: r.name, x: r.x, z: r.z }))}
         raceFinish={activeRace ? { x: activeRace.finishX, z: activeRace.finishZ } : null}
+        friendMarker={friendMarker}
+        waypoint={waypoint}
         onToggleDayNight={handleToggleDayNight}
         onOpenMap={() => {
           setIsMapOpen(true);
@@ -1032,10 +1043,33 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         timeOfDay={timeOfDay}
         trafficPositions={trafficPositions}
         parkedCarPositions={parkedCarPositions}
+        friendMarker={friendMarker}
+        waypoint={waypoint}
+        onSetWaypoint={(wp) => {
+          setWaypoint(wp);
+          if (wp) worldRef.current?.setGpsWaypoint(wp.x, wp.z, wp.label);
+          else worldRef.current?.clearGpsWaypoint();
+        }}
         onFastTravel={handleTeleport}
         onTeleportCoords={(x, z) => worldRef.current?.teleportToPosition(x, 0, z)}
         onLaunchGame={onLaunchGame}
       />
+
+      {/* Active GPS Waypoint HUD Pill */}
+      {waypoint && !isMapOpen && (
+        <div className="fixed top-28 right-2 sm:right-4 z-25 flex items-center gap-2 px-3 py-1.5 rounded-2xl bg-slate-900/90 border border-cyan-400/40 text-[11px] font-bold text-cyan-200 shadow-xl backdrop-blur-md">
+          <span>📍 {waypoint.label} ({Math.round(Math.hypot(playerPos.x - waypoint.x, playerPos.z - waypoint.z))}m)</span>
+          <button
+            onClick={() => {
+              setWaypoint(null);
+              worldRef.current?.clearGpsWaypoint();
+            }}
+            className="px-1.5 py-0.5 rounded bg-white/10 hover:bg-white/20 text-[10px] text-white"
+          >
+            ✕
+          </button>
+        </div>
+      )}
 
       <OnlineRoomModal
         isOpen={cityOnline.isRoomOpen}
@@ -1053,6 +1087,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           cityOnline.leaveRoom();
           worldRef.current?.clearRemoteFriend();
           setFriendDistM(null);
+          setFriendMarker(null);
         }}
         onClose={() => cityOnline.setIsRoomOpen(false)}
       />

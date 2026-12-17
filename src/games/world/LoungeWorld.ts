@@ -1,5 +1,7 @@
 import * as THREE from 'three';
 import { buildRingRoad, getRingLanes } from './RingRoad';
+import { buildHarborCanal } from './HarborCanal';
+import { buildWorldExtras, STUNT_RAMPS, SPEED_TRAPS } from './WorldExtras';
 import { CITY_LANDMARKS, CityLandmarkDef, buildLandmarkMesh } from './CityLandmarks';
 import { GameId } from '@/lib/types';
 import { soundEngine } from '@/lib/soundEngine';
@@ -127,6 +129,15 @@ export class LoungeWorld {
   public onNpcChange?: (npc: WorldNPC | null) => void;
   public onHintMessage?: (msg: string) => void;
   public onWorldReady?: () => void;
+  public onWaypointArrived?: () => void;
+
+  private rooftopSpinners: THREE.Object3D[] = [];
+  private speedTrapPulses: THREE.Mesh[] = [];
+  private lastRampLaunchAt = 0;
+  private lastTrapFlashAt = 0;
+  private bestTrapKmh = 0;
+  private waypointBeaconGroup: THREE.Group | null = null;
+  private activeWaypoint: { x: number; z: number; label: string } | null = null;
 
   // Live Online Co-Op Friend inside 3D City
   private remoteFriend: {
@@ -338,6 +349,10 @@ export class LoungeWorld {
     this.buildCentralPlaza();
     this.buildWelcomeBillboard();
     this.scene.add(buildRingRoad());
+    this.scene.add(buildHarborCanal().group);
+    const extras = buildWorldExtras();
+    this.speedTrapPulses = extras.pulses;
+    this.scene.add(extras.group);
     this.buildGameBuildings();
     this.buildCityLandmarks();
     this.buildVoxelClouds();
@@ -1162,6 +1177,12 @@ export class LoungeWorld {
         const interiorLight = new THREE.PointLight(st.color, 2.0, 10);
         interiorLight.position.set(0, 3.2, 3.0);
         group.add(interiorLight);
+
+        const roofProp = this.buildStationRoofProp(st.id, st.color);
+        if (roofProp) {
+          roofProp.position.set(0, 7.75, 0);
+          group.add(roofProp);
+        }
       }
 
       // 3. Station Overhead Billboard Sign with Clear Playable Badge
@@ -1239,6 +1260,132 @@ export class LoungeWorld {
       this.scene.add(group);
       this.stationObjects.push(group);
     });
+  }
+
+  private buildStationRoofProp(id: GameId, accentColor: number): THREE.Group | null {
+    const g = new THREE.Group();
+    const white = new THREE.MeshStandardMaterial({ color: 0xf8fafc, roughness: 0.25 });
+    const dark = new THREE.MeshStandardMaterial({ color: 0x0f172a, roughness: 0.3, metalness: 0.4 });
+    const accent = new THREE.MeshStandardMaterial({ color: accentColor, emissive: accentColor, emissiveIntensity: 0.45, roughness: 0.25 });
+    const red = new THREE.MeshStandardMaterial({ color: 0xef4444, roughness: 0.3 });
+    const gold = new THREE.MeshStandardMaterial({ color: 0xfacc15, emissive: 0xd97706, emissiveIntensity: 0.35, metalness: 0.7 });
+
+    if (id === 'tictactoe-3d') {
+      const spin = new THREE.Group();
+      const b1 = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.45, 0.45), accent);
+      b1.rotation.z = Math.PI / 4;
+      const b2 = b1.clone();
+      b2.rotation.z = -Math.PI / 4;
+      b1.position.set(-1.3, 1.5, 0);
+      b2.position.set(-1.3, 1.5, 0);
+      const oRing = new THREE.Mesh(new THREE.TorusGeometry(1.0, 0.28, 12, 28), gold);
+      oRing.position.set(1.4, 1.5, 0);
+      spin.add(b1, b2, oRing);
+      g.add(spin);
+      this.rooftopSpinners.push(spin);
+      return g;
+    }
+    if (id === 'connect4-3d') {
+      const board = new THREE.Mesh(new THREE.BoxGeometry(4.2, 2.8, 0.45), new THREE.MeshStandardMaterial({ color: 0x2563eb, roughness: 0.35 }));
+      board.position.y = 1.5;
+      g.add(board);
+      for (let i = 0; i < 6; i++) {
+        const disc = new THREE.Mesh(new THREE.CylinderGeometry(0.36, 0.36, 0.55, 16), i % 2 === 0 ? gold : red);
+        disc.rotation.x = Math.PI / 2;
+        disc.position.set(-1.3 + (i % 3) * 1.3, 1.0 + Math.floor(i / 3) * 1.1, 0);
+        g.add(disc);
+      }
+      return g;
+    }
+    if (id === 'chess-3d') {
+      const crown = new THREE.Group();
+      const body = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 1.15, 2.8, 16), gold);
+      body.position.y = 1.4;
+      const crossV = new THREE.Mesh(new THREE.BoxGeometry(0.35, 1.1, 0.35), white);
+      crossV.position.y = 3.2;
+      const crossH = new THREE.Mesh(new THREE.BoxGeometry(0.95, 0.35, 0.35), white);
+      crossH.position.y = 3.35;
+      crown.add(body, crossV, crossH);
+      g.add(crown);
+      this.rooftopSpinners.push(crown);
+      return g;
+    }
+    if (id === 'tower-stacker') {
+      for (let i = 0; i < 5; i++) {
+        const w = 3.6 - i * 0.55;
+        const c = new THREE.Color().setHSL((i * 55) / 360, 0.85, 0.55);
+        const box = new THREE.Mesh(new THREE.BoxGeometry(w, 0.55, w), new THREE.MeshStandardMaterial({ color: c, roughness: 0.25 }));
+        box.position.set((i % 2 === 0 ? 1 : -1) * 0.15 * i, 0.3 + i * 0.55, 0);
+        g.add(box);
+      }
+      return g;
+    }
+    if (id === 'air-hockey') {
+      const puck = new THREE.Mesh(new THREE.CylinderGeometry(1.5, 1.5, 0.45, 28), accent);
+      puck.position.y = 0.4;
+      const arch = new THREE.Mesh(new THREE.TorusGeometry(2.3, 0.22, 10, 28, Math.PI), white);
+      arch.position.y = 0.2;
+      g.add(puck, arch);
+      return g;
+    }
+    if (id === 'bowling') {
+      const pinBody = new THREE.Mesh(new THREE.CylinderGeometry(0.42, 0.72, 2.8, 16), white);
+      pinBody.position.set(-0.9, 1.4, 0);
+      const collar = new THREE.Mesh(new THREE.CylinderGeometry(0.46, 0.46, 0.32, 16), red);
+      collar.position.set(-0.9, 2.1, 0);
+      const pinHead = new THREE.Mesh(new THREE.SphereGeometry(0.46, 16, 16), white);
+      pinHead.position.set(-0.9, 2.95, 0);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(1.15, 20, 20), accent);
+      ball.position.set(1.2, 1.15, 0);
+      g.add(pinBody, collar, pinHead, ball);
+      return g;
+    }
+    if (id === 'pool-8ball') {
+      const eightBall = new THREE.Mesh(new THREE.SphereGeometry(1.65, 24, 24), dark);
+      eightBall.position.y = 1.65;
+      const patch = new THREE.Mesh(new THREE.CylinderGeometry(0.7, 0.7, 0.1, 20), white);
+      patch.rotation.x = Math.PI / 2;
+      patch.position.set(0, 1.65, 1.6);
+      g.add(eightBall, patch);
+      return g;
+    }
+    if (id === 'darts-501') {
+      const disc = new THREE.Mesh(new THREE.CylinderGeometry(2.0, 2.0, 0.3, 28), dark);
+      disc.rotation.x = Math.PI / 2;
+      disc.position.y = 2.0;
+      const bull = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.55, 0.34, 20), red);
+      bull.rotation.x = Math.PI / 2;
+      bull.position.y = 2.0;
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(1.3, 0.14, 10, 28), accent);
+      ring.position.set(0, 2.0, 0.16);
+      g.add(disc, bull, ring);
+      return g;
+    }
+    if (id === 'mini-golf') {
+      const turf = new THREE.Mesh(new THREE.BoxGeometry(5.2, 0.25, 3.8), new THREE.MeshStandardMaterial({ color: 0x16a34a }));
+      turf.position.y = 0.15;
+      const tower = new THREE.Mesh(new THREE.CylinderGeometry(0.55, 0.85, 2.6, 12), red);
+      tower.position.set(0, 1.4, -0.4);
+      const blades = new THREE.Group();
+      blades.position.set(0, 2.2, 0.65);
+      const bladeA = new THREE.Mesh(new THREE.BoxGeometry(2.6, 0.28, 0.08), white);
+      const bladeB = new THREE.Mesh(new THREE.BoxGeometry(0.28, 2.6, 0.08), white);
+      blades.add(bladeA, bladeB);
+      this.rooftopSpinners.push(blades);
+      g.add(turf, tower, blades);
+      return g;
+    }
+    if (id === 'table-tennis') {
+      const paddle = new THREE.Mesh(new THREE.CylinderGeometry(1.4, 1.4, 0.22, 24), red);
+      paddle.rotation.x = Math.PI / 2;
+      paddle.rotation.z = 0.3;
+      paddle.position.set(-0.4, 1.8, 0);
+      const ball = new THREE.Mesh(new THREE.SphereGeometry(0.5, 16, 16), gold);
+      ball.position.set(1.5, 2.3, 0);
+      g.add(paddle, ball);
+      return g;
+    }
+    return null;
   }
 
   /** Gives a parked car a static collider matching its pose so nobody walks through it */
@@ -2360,6 +2507,61 @@ export class LoungeWorld {
       if (bb) bb.lookAt(this.camera.position);
     });
 
+    for (const sp of this.rooftopSpinners) {
+      sp.rotation.z += delta * 1.1;
+    }
+    const pulseNow = Date.now() * 0.004;
+    for (const pr of this.speedTrapPulses) {
+      const s = 1.0 + Math.sin(pulseNow) * 0.12;
+      pr.scale.set(s, s, 1);
+    }
+    if (this.waypointBeaconGroup && this.activeWaypoint) {
+      const dMesh = this.waypointBeaconGroup.getObjectByName('diamond');
+      if (dMesh) dMesh.rotation.y += delta * 2.2;
+      const pPos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
+      if (Math.hypot(pPos.x - this.activeWaypoint.x, pPos.z - this.activeWaypoint.z) < 16) {
+        const lbl = this.activeWaypoint.label;
+        this.clearGpsWaypoint();
+        soundEngine.playWin();
+        this.onHintMessage?.(`📍 Arrived at ${lbl}!`);
+        this.onWaypointArrived?.();
+      }
+    }
+
+    if (this.isDriving && this.playerCar) {
+      const nowMs = performance.now();
+      const cPos = this.playerCar.group.position;
+      const speedAbs = Math.abs(this.playerCar.speed);
+      const kmh = Math.round(speedAbs * 3.6);
+
+      if (speedAbs > 10 && nowMs - this.lastRampLaunchAt > 1600) {
+        for (const rmp of STUNT_RAMPS) {
+          if (Math.hypot(cPos.x - rmp.x, cPos.z - rmp.z) < 4.5) {
+            this.lastRampLaunchAt = nowMs;
+            this.vehiclePhysics?.launchVertical(11.5, 6.0);
+            soundEngine.playWin();
+            this.onHintMessage?.(`🛫 STUNT AIR (${rmp.label})! +${kmh} km/h`);
+            break;
+          }
+        }
+      }
+
+      if (nowMs - this.lastTrapFlashAt > 4000) {
+        for (const trp of SPEED_TRAPS) {
+          if (kmh >= trp.minKmh && Math.hypot(cPos.x - trp.x, cPos.z - trp.z) < 11) {
+            this.lastTrapFlashAt = nowMs;
+            const isRec = kmh > this.bestTrapKmh;
+            if (isRec) this.bestTrapKmh = kmh;
+            soundEngine.playPlace('X');
+            this.onHintMessage?.(
+              `📸 ${trp.label}: ${kmh} km/h${isRec ? ' • NEW RECORD!' : ''}`
+            );
+            break;
+          }
+        }
+      }
+    }
+
     if (this.renderer) {
       this.renderer.render(this.scene, this.camera);
       mcpBridge.onAfterRender(this.renderer.domElement);
@@ -2793,6 +2995,41 @@ export class LoungeWorld {
       rf.avatar.update(delta, moving, true, false);
     }
     rf.nameplate.lookAt(this.camera.position);
+  }
+
+  public setGpsWaypoint(x: number, z: number, label: string) {
+    this.clearGpsWaypoint();
+    this.activeWaypoint = { x, z, label };
+    const g = new THREE.Group();
+    g.position.set(x, 0, z);
+    const ring = new THREE.Mesh(
+      new THREE.RingGeometry(2.6, 3.2, 32),
+      new THREE.MeshBasicMaterial({ color: 0x00f0ff, side: THREE.DoubleSide })
+    );
+    ring.rotation.x = -Math.PI / 2;
+    ring.position.y = 0.08;
+    const beam = new THREE.Mesh(
+      new THREE.CylinderGeometry(0.45, 0.45, 36, 12),
+      new THREE.MeshBasicMaterial({ color: 0x00f0ff, transparent: true, opacity: 0.25 })
+    );
+    beam.position.y = 18;
+    const diamond = new THREE.Mesh(
+      new THREE.OctahedronGeometry(1.1, 0),
+      new THREE.MeshBasicMaterial({ color: 0x38bdf8 })
+    );
+    diamond.position.y = 6.2;
+    diamond.name = 'diamond';
+    g.add(ring, beam, diamond);
+    this.scene.add(g);
+    this.waypointBeaconGroup = g;
+  }
+
+  public clearGpsWaypoint() {
+    this.activeWaypoint = null;
+    if (this.waypointBeaconGroup) {
+      this.scene.remove(this.waypointBeaconGroup);
+      this.waypointBeaconGroup = null;
+    }
   }
 
   public destroy() {

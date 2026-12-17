@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { isNearRing } from './RingRoad';
 import { isNearCityLandmark, isNearGameStation } from './CityLandmarks';
+import { isNearHarborCanal } from './HarborCanal';
 import { AssetLoader } from './AssetLoader';
 import { CollisionSystem } from './physics/CollisionSystem';
 
@@ -129,6 +130,7 @@ export class CityGenerator {
       // Keep the Grand Ring Boulevard, Civic Landmarks & Game Stations clear
       if (
         isNearRing(worldSlotX, worldSlotZ) ||
+        isNearHarborCanal(worldSlotX, worldSlotZ, 12) ||
         isNearCityLandmark(worldSlotX, worldSlotZ, 23) ||
         isNearGameStation(worldSlotX, worldSlotZ, 23)
       ) {

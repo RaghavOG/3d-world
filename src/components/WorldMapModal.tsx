@@ -4,7 +4,10 @@ import React, { useEffect, useState } from 'react';
 import { GameId } from '@/lib/types';
 import { StationData } from '@/games/world/LoungeWorld';
 import { CITY_LANDMARKS, CityLandmarkDef } from '@/games/world/CityLandmarks';
-import { RING } from '@/games/world/RingRoad';
+import { RING, RING_ROUNDABOUTS } from '@/games/world/RingRoad';
+import { HARBOR_CANAL } from '@/games/world/HarborCanal';
+import { STUNT_RAMPS, SPEED_TRAPS } from '@/games/world/WorldExtras';
+import { computeGridGpsRoute } from '@/lib/gpsRoute';
 import {
   X,
   Compass,
@@ -17,6 +20,8 @@ import {
   ZoomIn,
   ZoomOut,
   LocateFixed,
+  Search,
+  Route,
 } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 
@@ -37,6 +42,9 @@ interface WorldMapModalProps {
   timeOfDay: number;
   trafficPositions?: MapMarkerPoint[];
   parkedCarPositions?: MapMarkerPoint[];
+  friendMarker?: { x: number; z: number; label: string } | null;
+  waypoint?: { x: number; z: number; label: string } | null;
+  onSetWaypoint?: (wp: { x: number; z: number; label: string } | null) => void;
   onFastTravel: (stationId: GameId) => void;
   onTeleportCoords?: (x: number, z: number) => void;
   onLaunchGame: (stationId: GameId) => void;
@@ -66,6 +74,9 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   timeOfDay,
   trafficPositions = [],
   parkedCarPositions = [],
+  friendMarker = null,
+  waypoint = null,
+  onSetWaypoint,
   onFastTravel,
   onTeleportCoords,
   onLaunchGame,
@@ -75,8 +86,18 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   );
   const [selectedLandmark, setSelectedLandmark] = useState<CityLandmarkDef | null>(null);
   const [activeCategory, setActiveCategory] = useState<string>('All');
+  const [searchQuery, setSearchQuery] = useState<string>('');
   const [zoom, setZoom] = useState<number>(1);
   const [followPlayer, setFollowPlayer] = useState<boolean>(false);
+  const [panOffset, setPanOffset] = useState<{ x: number; z: number }>({ x: 0, z: 0 });
+  const dragRef = React.useRef<{ active: boolean; moved: boolean; startX: number; startY: number; startPanX: number; startPanZ: number }>({
+    active: false,
+    moved: false,
+    startX: 0,
+    startY: 0,
+    startPanX: 0,
+    startPanZ: 0,
+  });
 
   // Ensure a station is selected when stations load
   useEffect(() => {
@@ -110,15 +131,23 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   const displayHour = hourInt % 12 === 0 ? 12 : hourInt % 12;
   const timeString = `${displayHour}:${minutes < 10 ? '0' : ''}${minutes} ${period} IST`;
 
-  const categories = ['All', 'Combat Arena', 'Tabletop', 'Sports', 'Civic & Shops', 'Medical', 'Education'];
+  const categories = ['All', 'Combat Arena', 'Tabletop', 'Sports', 'Arcade & Targets', 'Civic & Shops', 'Medical', 'Education'];
+  const q = searchQuery.trim().toLowerCase();
 
   const filteredStations = stations.filter((st) => {
+    if (q && !st.title.toLowerCase().includes(q) && !st.category.toLowerCase().includes(q)) return false;
     if (activeCategory === 'All') return true;
     if (['Civic & Shops', 'Medical', 'Education'].includes(activeCategory)) return false;
+    if (activeCategory === 'Arcade & Targets') {
+      return st.category.toLowerCase().includes('arcade') || st.category.toLowerCase().includes('target');
+    }
     return st.category.toLowerCase().includes(activeCategory.toLowerCase());
   });
 
   const filteredLandmarks = CITY_LANDMARKS.filter((lm) => {
+    if (q && !lm.name.toLowerCase().includes(q) && !lm.category.toLowerCase().includes(q) && !lm.shortLabel.toLowerCase().includes(q)) {
+      return false;
+    }
     if (activeCategory === 'All') return true;
     if (activeCategory === 'Civic & Shops') {
       return ['Civic', 'Shopping', 'Transport', 'Finance', 'Entertainment', 'Auto', 'Dining'].includes(lm.category);
@@ -129,10 +158,12 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     return false;
   });
 
-  // Full city satellite view covering Ring Boulevard (radius 260m around 40,40) + all districts
-  const baseSpan = 600 / zoom;
-  const centerX = followPlayer || zoom > 1 ? playerPos.x : 30;
-  const centerZ = followPlayer || zoom > 1 ? playerPos.z : 30;
+  // Full city satellite view covering Ring Boulevard (radius 260m around 40,40), Harbor Canal (x=328), and all districts
+  const baseSpan = 640 / zoom;
+  const baseCenterX = followPlayer ? playerPos.x : 40;
+  const baseCenterZ = followPlayer ? playerPos.z : 40;
+  const centerX = baseCenterX + panOffset.x;
+  const centerZ = baseCenterZ + panOffset.z;
 
   const toMapPercentX = (worldX: number) =>
     ((worldX - (centerX - baseSpan / 2)) / baseSpan) * 100;
@@ -182,6 +213,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
   };
 
   const handleMapBackgroundClick = (e: React.MouseEvent<HTMLDivElement>) => {
+    if (dragRef.current.moved) {
+      dragRef.current.moved = false;
+      return;
+    }
     if (!onTeleportCoords) return;
     const rect = e.currentTarget.getBoundingClientRect();
     const pctX = (e.clientX - rect.left) / rect.width;
@@ -192,6 +227,8 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
     onTeleportCoords(targetX, targetZ);
     onClose();
   };
+
+  const activeRoutePts = waypoint ? computeGridGpsRoute(playerPos, waypoint) : [];
 
   // City blocks & parks aligned cleanly inside road corridors (-280, -120, +40, +200, +360)
   const cityBlocks = [
@@ -275,8 +312,21 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
           </div>
 
           <div className="flex items-center gap-1.5 shrink-0">
+            <div className="relative flex items-center">
+              <Search className="w-3.5 h-3.5 text-slate-400 absolute left-2.5 pointer-events-none" />
+              <input
+                value={searchQuery}
+                onChange={(e) => setSearchQuery(e.target.value)}
+                onKeyDown={(e) => e.stopPropagation()}
+                placeholder="Search arena or shop..."
+                className="w-32 sm:w-44 pl-7 pr-2.5 py-1 rounded-xl bg-black/50 border border-white/10 text-[11px] text-white placeholder:text-slate-500 focus:outline-none focus:border-cyan-400"
+              />
+            </div>
             <button
-              onClick={() => setFollowPlayer((v) => !v)}
+              onClick={() => {
+                setFollowPlayer((v) => !v);
+                setPanOffset({ x: 0, z: 0 });
+              }}
               className={`flex items-center gap-1 px-2.5 py-1 rounded-xl text-[11px] font-bold border transition-all ${
                 followPlayer
                   ? 'bg-cyan-500/20 text-cyan-300 border-cyan-400/50'
@@ -287,6 +337,14 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
               <LocateFixed className="w-3.5 h-3.5" />
               <span className="hidden sm:inline">Center</span>
             </button>
+            {(panOffset.x !== 0 || panOffset.z !== 0) && (
+              <button
+                onClick={() => setPanOffset({ x: 0, z: 0 })}
+                className="px-2 py-1 rounded-xl bg-white/5 hover:bg-white/10 text-[10px] font-bold text-slate-300 border border-white/10"
+              >
+                Reset Pan
+              </button>
+            )}
             <button
               onClick={() => setZoom((z) => Math.max(0.75, +(z - 0.25).toFixed(2)))}
               className="p-1.5 rounded-xl bg-white/5 hover:bg-white/10 text-slate-300 border border-white/10"
@@ -309,9 +367,40 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
           {/* Interactive City Map Viewport */}
           <div className="relative flex-1 min-h-0 bg-slate-950 p-3 sm:p-5 overflow-hidden flex items-center justify-center">
             <div
+              onPointerDown={(e) => {
+                dragRef.current = {
+                  active: true,
+                  moved: false,
+                  startX: e.clientX,
+                  startY: e.clientY,
+                  startPanX: panOffset.x,
+                  startPanZ: panOffset.z,
+                };
+              }}
+              onPointerMove={(e) => {
+                if (!dragRef.current.active) return;
+                const dx = e.clientX - dragRef.current.startX;
+                const dy = e.clientY - dragRef.current.startY;
+                if (Math.hypot(dx, dy) > 6) {
+                  dragRef.current.moved = true;
+                  const rect = e.currentTarget.getBoundingClientRect();
+                  const scale = baseSpan / Math.max(200, rect.width);
+                  setFollowPlayer(false);
+                  setPanOffset({
+                    x: Math.max(-280, Math.min(280, dragRef.current.startPanX - dx * scale)),
+                    z: Math.max(-280, Math.min(280, dragRef.current.startPanZ - dy * scale)),
+                  });
+                }
+              }}
+              onPointerUp={() => {
+                dragRef.current.active = false;
+              }}
+              onPointerLeave={() => {
+                dragRef.current.active = false;
+              }}
               onClick={handleMapBackgroundClick}
-              title="Click anywhere on map to fast travel"
-              className="relative h-full max-h-full max-w-full aspect-square rounded-3xl bg-[#07111e] border-2 border-cyan-500/25 shadow-2xl overflow-hidden cursor-crosshair"
+              title="Drag to pan map • Click any street to fast travel"
+              className="relative h-full max-h-full max-w-full aspect-square rounded-3xl bg-[#07111e] border-2 border-cyan-500/25 shadow-2xl overflow-hidden cursor-grab active:cursor-grabbing"
             >
               {/* Subtle Satellite Grid */}
               <div
@@ -349,10 +438,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 );
               })}
 
-              {/* District Roads (North-South) */}
+              {/* District Roads (North-South, with real Central Boulevard at x=40) */}
               {verticalRoads.map((rx) => {
                 const leftPct = toMapPercentX(rx);
-                const isMain = rx === 0;
+                const isMain = rx === 40;
                 const roadWidthPct = Math.max(1.5, ((isMain ? 18 : 14) / baseSpan) * 100);
                 return (
                   <div
@@ -377,10 +466,10 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 );
               })}
 
-              {/* District Roads (East-West) */}
+              {/* District Roads (East-West, with real Main Cross Boulevard at z=40) */}
               {horizontalRoads.map((rz) => {
                 const topPct = toMapPercentZ(rz);
-                const isMain = rz === 0;
+                const isMain = rz === 40;
                 const roadHeightPct = Math.max(1.5, ((isMain ? 14 : 12) / baseSpan) * 100);
                 return (
                   <div
@@ -405,7 +494,30 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                 );
               })}
 
-              {/* Outer City Grand Ring Boulevard (Center 40,40 radius 260m) & Curved Parkways SVG */}
+              {/* East Harbor Canal Waterfront & 5 Suspension Bridges */}
+              <div
+                style={{
+                  left: `${toMapPercentX(HARBOR_CANAL.x)}%`,
+                  width: `${((HARBOR_CANAL.halfWidth * 2) / baseSpan) * 100}%`,
+                  transform: 'translateX(-50%)',
+                }}
+                className="absolute top-0 bottom-0 bg-sky-600/35 border-x border-cyan-400/45 pointer-events-none"
+              />
+              {HARBOR_CANAL.bridgeZAxes.map((bz) => (
+                <div
+                  key={`br-${bz}`}
+                  title="Suspension Bridge"
+                  style={{
+                    left: `${toMapPercentX(HARBOR_CANAL.x)}%`,
+                    top: `${toMapPercentZ(bz)}%`,
+                    width: `${((HARBOR_CANAL.halfWidth * 2 + 8) / baseSpan) * 100}%`,
+                    height: `${(16 / baseSpan) * 100}%`,
+                  }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 bg-slate-700 border-y border-cyan-300/70 pointer-events-none z-5"
+                />
+              ))}
+
+              {/* Outer City Grand Ring Boulevard (Center 40,40 radius 260m) & GPS Route Overlay */}
               <svg
                 viewBox="0 0 100 100"
                 className="absolute inset-0 w-full h-full pointer-events-none"
@@ -430,29 +542,49 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   strokeWidth="0.35"
                   strokeDasharray="1.8 1.4"
                 />
-                {[
-                  { cx: 120, cz: -40 },
-                  { cx: -40, cz: 120 },
-                  { cx: 120, cz: 120 },
-                  { cx: -120, cz: -120 },
-                ].map((sc, idx) => {
-                  const x0 = toMapPercentX(sc.cx - 40);
-                  const z0 = toMapPercentZ(sc.cz - 14);
-                  const c1x = toMapPercentX(sc.cx - 12);
-                  const c1z = toMapPercentZ(sc.cz - 14);
-                  const c2x = toMapPercentX(sc.cx + 12);
-                  const c2z = toMapPercentZ(sc.cz + 14);
-                  const x1 = toMapPercentX(sc.cx + 40);
-                  const z1 = toMapPercentZ(sc.cz + 14);
-                  const d = `M ${x0} ${z0} C ${c1x} ${c1z}, ${c2x} ${c2z}, ${x1} ${z1}`;
-                  return (
-                    <g key={`sc-${idx}`}>
-                      <path d={d} fill="none" stroke="rgba(51, 65, 85, 0.85)" strokeWidth="2.8" strokeLinecap="round" />
-                      <path d={d} fill="none" stroke="rgba(250, 204, 21, 0.45)" strokeWidth="0.45" strokeDasharray="1.5 1.2" />
-                    </g>
-                  );
-                })}
+                {RING_ROUNDABOUTS.map((rb) => (
+                  <circle
+                    key={rb.id}
+                    cx={toMapPercentX(rb.x)}
+                    cy={toMapPercentZ(rb.z)}
+                    r={(18 / baseSpan) * 100}
+                    fill="rgba(15, 23, 42, 0.9)"
+                    stroke="#00f0ff"
+                    strokeWidth="0.6"
+                  />
+                ))}
+                {activeRoutePts.length > 1 && (
+                  <polyline
+                    fill="none"
+                    stroke="#00f0ff"
+                    strokeWidth="0.9"
+                    strokeDasharray="1.8 1.1"
+                    points={activeRoutePts.map((p) => `${toMapPercentX(p.x)},${toMapPercentZ(p.z)}`).join(' ')}
+                  />
+                )}
               </svg>
+
+              {/* Stunt Jump Ramps & Speed Camera Traps */}
+              {STUNT_RAMPS.map((rmp) => (
+                <div
+                  key={rmp.id}
+                  title={`Stunt Ramp: ${rmp.label}`}
+                  style={{ left: `${toMapPercentX(rmp.x)}%`, top: `${toMapPercentZ(rmp.z)}%` }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 text-[10px] pointer-events-none z-10 drop-shadow"
+                >
+                  🛫
+                </div>
+              ))}
+              {SPEED_TRAPS.map((trp) => (
+                <div
+                  key={trp.id}
+                  title={`Speed Trap (${trp.minKmh}+ km/h): ${trp.label}`}
+                  style={{ left: `${toMapPercentX(trp.x)}%`, top: `${toMapPercentZ(trp.z)}%` }}
+                  className="absolute -translate-x-1/2 -translate-y-1/2 text-[10px] pointer-events-none z-10 drop-shadow"
+                >
+                  📸
+                </div>
+              ))}
 
               {/* Central Plaza Roundabout */}
               <div
@@ -592,6 +724,20 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   </button>
                 );
               })}
+
+              {/* Connected Co-Op Friend Pin */}
+              {friendMarker && (
+                <div
+                  title={`Co-Op Friend: ${friendMarker.label}`}
+                  style={{ left: `${toMapPercentX(friendMarker.x)}%`, top: `${toMapPercentZ(friendMarker.z)}%` }}
+                  className="absolute z-35 -translate-x-1/2 -translate-y-1/2 flex flex-col items-center pointer-events-none"
+                >
+                  <div className="w-3.5 h-3.5 rounded-full bg-emerald-400 border-2 border-white shadow-lg shadow-emerald-400 animate-pulse" />
+                  <span className="mt-0.5 px-1.5 py-0.5 rounded bg-emerald-500 text-black text-[8px] font-black whitespace-nowrap">
+                    🤝 {friendMarker.label}
+                  </span>
+                </div>
+              )}
 
               {/* Live Player Position & Heading Arrow */}
               <div
@@ -827,6 +973,42 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   >
                     <Play className="w-4 h-4 fill-current text-cyan-400" />
                     <span>Enter Arena Now</span>
+                  </button>
+                )}
+
+                {onSetWaypoint && (
+                  <button
+                    onClick={() => {
+                      const target = selectedStation
+                        ? { x: selectedStation.position.x, z: selectedStation.position.z, label: selectedStation.title }
+                        : selectedLandmark
+                        ? { x: selectedLandmark.x, z: selectedLandmark.z, label: selectedLandmark.name }
+                        : null;
+                      if (!target) return;
+                      const isSame = waypoint && waypoint.label === target.label;
+                      onSetWaypoint(isSame ? null : target);
+                      soundEngine.playPlace('O');
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-2 rounded-2xl bg-cyan-500/15 hover:bg-cyan-500/25 active:scale-95 text-cyan-300 font-bold text-xs uppercase tracking-wider border border-cyan-500/35 transition-all"
+                  >
+                    <Route className="w-4 h-4" />
+                    <span>
+                      {waypoint && (waypoint.label === selectedStation?.title || waypoint.label === selectedLandmark?.name)
+                        ? 'Clear GPS Route'
+                        : 'Set GPS Waypoint'}
+                    </span>
+                  </button>
+                )}
+
+                {friendMarker && onSetWaypoint && (
+                  <button
+                    onClick={() => {
+                      onSetWaypoint({ x: friendMarker.x, z: friendMarker.z, label: friendMarker.label });
+                      soundEngine.playPlace('O');
+                    }}
+                    className="w-full flex items-center justify-center gap-2 py-2 rounded-2xl bg-emerald-500/15 hover:bg-emerald-500/25 active:scale-95 text-emerald-300 font-bold text-xs uppercase tracking-wider border border-emerald-500/35 transition-all"
+                  >
+                    <span>🤝 Route to Friend ({friendMarker.label})</span>
                   </button>
                 )}
               </div>

@@ -1,6 +1,7 @@
 import * as THREE from 'three';
 import { AssetLoader, ASSET_KEYS } from './AssetLoader';
 import { CollisionSystem } from './physics/CollisionSystem';
+import { isNearHarborCanal } from './HarborCanal';
 
 export class EnvironmentSpawner {
   private assetLoader: AssetLoader;
@@ -125,12 +126,13 @@ export class EnvironmentSpawner {
     if (hasEastWestRoad && !hasNorthSouthRoad) {
       const treeOffsetsX = [-26, -10, 10, 26];
       treeOffsetsX.forEach((tx) => {
+        if (isNearHarborCanal(chunkCenterX + tx, chunkCenterZ, 6)) return;
         this.addTree(group, chunkKey, chunkCenterX, chunkCenterZ, tx, -8.5, seed + tx);
         this.addTree(group, chunkKey, chunkCenterX, chunkCenterZ, tx, 8.5, seed + tx + 9);
       });
 
-      this.addLamp(group, -18, -8.0, Math.PI / 2);
-      this.addLamp(group, 18, 8.0, -Math.PI / 2);
+      if (!isNearHarborCanal(chunkCenterX - 18, chunkCenterZ, 6)) this.addLamp(group, -18, -8.0, Math.PI / 2);
+      if (!isNearHarborCanal(chunkCenterX + 18, chunkCenterZ, 6)) this.addLamp(group, 18, 8.0, -Math.PI / 2);
     }
 
     // 3. Parked ambient cars along curbs

@@ -4,6 +4,8 @@ import React from 'react';
 import { Sun, Moon, Gauge } from 'lucide-react';
 import { CITY_LANDMARKS, GAME_STATION_COORDS } from '@/games/world/CityLandmarks';
 import { RING } from '@/games/world/RingRoad';
+import { HARBOR_CANAL } from '@/games/world/HarborCanal';
+import { computeGridGpsRoute } from '@/lib/gpsRoute';
 
 interface CityMinimapProps {
   playerPos: { x: number; z: number };
@@ -14,6 +16,8 @@ interface CityMinimapProps {
   speed: number;
   rivals?: Array<{ id: string; name: string; x: number; z: number }>;
   raceFinish?: { x: number; z: number } | null;
+  friendMarker?: { x: number; z: number; label: string } | null;
+  waypoint?: { x: number; z: number; label: string } | null;
   onToggleDayNight: () => void;
   onOpenMap?: () => void;
 }
@@ -27,6 +31,8 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   speed,
   rivals = [],
   raceFinish = null,
+  friendMarker = null,
+  waypoint = null,
   onToggleDayNight,
   onOpenMap,
 }) => {
@@ -40,13 +46,19 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
   const isSunset = timeOfDay >= 17.2 && timeOfDay <= 19.3;
   const timePhaseLabel = isSunset ? 'Sunset' : isNight ? 'Night' : 'Daylight';
 
-  // Player-centered 200m radar (-100m to +100m around player) so radar always shows nearby roads and hubs accurately
-  const radarSpan = 200;
+  const kmh = Math.round(Math.abs(speed) * 3.6);
+  // Speed-adaptive radar span: 150m in city, zooming smoothly out to 240m above 100 km/h
+  const radarSpan = kmh > 100 ? Math.min(240, 150 + (kmh - 100) * 0.9) : 150;
   const toPercentX = (x: number) => 50 + ((x - playerPos.x) / radarSpan) * 100;
   const toPercentZ = (z: number) => 50 + ((z - playerPos.z) / radarSpan) * 100;
 
   const roadLinesX = [-280, -120, 40, 200, 360];
   const roadLinesZ = [-280, -120, 40, 200, 360];
+
+  const waypointPts = waypoint ? computeGridGpsRoute(playerPos, waypoint) : [];
+  const waypointAngle = waypoint ? Math.atan2(waypoint.x - playerPos.x, -(waypoint.z - playerPos.z)) : 0;
+  const waypointDist = waypoint ? Math.round(Math.hypot(waypoint.x - playerPos.x, waypoint.z - playerPos.z)) : 0;
+  const waypointOffRadar = waypoint ? waypointDist > radarSpan * 0.45 : false;
 
   const STATION_ICONS: Record<string, string> = {
     'wwe-fighters': '🥊',
@@ -66,8 +78,6 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
     z: st.z,
     icon: STATION_ICONS[st.id] || '🎮',
   }));
-
-  const kmh = Math.round(Math.abs(speed) * 3.6);
 
   return (
     <div className="fixed top-14 right-2 sm:top-16 sm:right-4 z-30 flex flex-col items-end gap-1.5 sm:gap-2 pointer-events-none select-none">
@@ -175,6 +185,28 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
           className="absolute -translate-x-1/2 -translate-y-1/2 rounded-full border-[3px] border-slate-700/65 pointer-events-none"
         />
 
+        {/* East Harbor Canal Waterfront */}
+        <div
+          style={{
+            left: `${toPercentX(HARBOR_CANAL.x)}%`,
+            width: `${((HARBOR_CANAL.halfWidth * 2) / radarSpan) * 100}%`,
+          }}
+          className="absolute top-0 bottom-0 -translate-x-1/2 bg-sky-500/30 border-x border-cyan-400/40 pointer-events-none"
+        />
+
+        {/* Active GPS Route Line */}
+        {waypointPts.length > 1 && (
+          <svg viewBox="0 0 100 100" className="absolute inset-0 w-full h-full pointer-events-none" preserveAspectRatio="none">
+            <polyline
+              fill="none"
+              stroke="#00f0ff"
+              strokeWidth="2.2"
+              strokeDasharray="3.2 2.2"
+              points={waypointPts.map((p) => `${toPercentX(p.x)},${toPercentZ(p.z)}`).join(' ')}
+            />
+          </svg>
+        )}
+
         {/* Civic Landmarks (Hospital, School, Shops, etc.) */}
         {CITY_LANDMARKS.map((lm) => {
           const px = toPercentX(lm.x);
@@ -233,6 +265,36 @@ export const CityMinimap: React.FC<CityMinimapProps> = ({
             />
           );
         })}
+
+        {/* Connected Co-Op Friend Pin */}
+        {friendMarker && (
+          <div
+            title={friendMarker.label}
+            style={{
+              left: `${Math.max(7, Math.min(93, toPercentX(friendMarker.x)))}%`,
+              top: `${Math.max(7, Math.min(93, toPercentZ(friendMarker.z)))}%`,
+            }}
+            className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-emerald-400 border-2 border-white shadow-md shadow-emerald-400 animate-pulse pointer-events-none"
+          />
+        )}
+
+        {/* Active GPS Waypoint Target / Off-Radar Edge Arrow */}
+        {waypoint && !waypointOffRadar && (
+          <div
+            style={{ left: `${toPercentX(waypoint.x)}%`, top: `${toPercentZ(waypoint.z)}%` }}
+            className="absolute w-3 h-3 -translate-x-1/2 -translate-y-1/2 rounded-full bg-cyan-300 border-2 border-black shadow-lg shadow-cyan-400 animate-ping pointer-events-none"
+          />
+        )}
+        {waypoint && waypointOffRadar && (
+          <div
+            style={{
+              left: `${50 + Math.sin(waypointAngle) * 44}%`,
+              top: `${50 - Math.cos(waypointAngle) * 44}%`,
+              transform: `translate(-50%, -50%) rotate(${waypointAngle}rad)`,
+            }}
+            className="absolute w-0 h-0 border-x-[4px] border-x-transparent border-b-[8px] border-b-cyan-300 drop-shadow pointer-events-none"
+          />
+        )}
 
         {/* Player Indicator (Centered Cyan Arrow facing direction) */}
         <div

@@ -273,5 +273,24 @@ describe('City Landmarks & Game Venue Road Clearance', () => {
         assert.ok(d >= 26, `${allBuildings[i].id} and ${allBuildings[j].id} are too close (${d.toFixed(1)}m)`);
       }
     }
+
+    const { isNearHarborCanal } = await import('../src/games/world/HarborCanal.ts');
+    const { RING_ROUNDABOUTS } = await import('../src/games/world/RingRoad.ts');
+    const { STUNT_RAMPS, SPEED_TRAPS, DIRECTION_GANTRIES } = await import('../src/games/world/WorldExtras.ts');
+    const { computeGridGpsRoute } = await import('../src/lib/gpsRoute.ts');
+
+    assert.equal(RING_ROUNDABOUTS.length, 4);
+    assert.equal(STUNT_RAMPS.length, 4);
+    assert.equal(SPEED_TRAPS.length, 4);
+    assert.equal(DIRECTION_GANTRIES.length, 4);
+    for (const lm of CITY_LANDMARKS) {
+      assert.equal(isNearHarborCanal(lm.x, lm.z, 10), false, `Landmark ${lm.id} must be clear of Harbor Canal`);
+    }
+    const route = computeGridGpsRoute({ x: 47, z: 145 }, { x: 155, z: -78 });
+    assert.ok(route.length >= 2, 'computeGridGpsRoute must build multi-point street route');
+
+    const mapModalSrc = readFileSync(new URL('../src/components/WorldMapModal.tsx', import.meta.url), 'utf8');
+    assert.ok(mapModalSrc.includes('rx === 40') && mapModalSrc.includes('rz === 40') && mapModalSrc.includes('Arcade & Targets'), 'WorldMapModal must highlight central boulevard (40,40) and cover all categories');
+    assert.ok(worldSrc.includes('buildStationRoofProp') && worldSrc.includes('setGpsWaypoint'), 'LoungeWorld must render custom 3D arena roof silhouettes and GPS beacons');
   });
 });
