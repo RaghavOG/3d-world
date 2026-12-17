@@ -7,6 +7,8 @@ import { CITY_LANDMARKS, CityLandmarkDef } from '@/games/world/CityLandmarks';
 import { RING, RING_ROUNDABOUTS } from '@/games/world/RingRoad';
 import { HARBOR_CANAL } from '@/games/world/HarborCanal';
 import { STUNT_RAMPS, SPEED_TRAPS } from '@/games/world/WorldExtras';
+import { GOLDEN_ORBS } from '@/games/world/CityMissions';
+import { getProgression } from '@/lib/progression';
 import { computeGridGpsRoute } from '@/lib/gpsRoute';
 import {
   X,
@@ -585,6 +587,19 @@ export const WorldMapModal: React.FC<WorldMapModalProps> = ({
                   📸
                 </div>
               ))}
+              {(() => {
+                const collected = new Set(getProgression().orbsCollected);
+                return GOLDEN_ORBS.filter((o) => !collected.has(o.id)).map((orb) => (
+                  <div
+                    key={orb.id}
+                    title={`Golden Orb: ${orb.label}`}
+                    style={{ left: `${toMapPercentX(orb.x)}%`, top: `${toMapPercentZ(orb.z)}%` }}
+                    className="absolute -translate-x-1/2 -translate-y-1/2 text-[9px] pointer-events-none z-10 opacity-85"
+                  >
+                    🪙
+                  </div>
+                ));
+              })()}
 
               {/* Central Plaza Roundabout */}
               <div

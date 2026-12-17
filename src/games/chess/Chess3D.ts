@@ -31,6 +31,8 @@ export class Chess3D extends BaseArcadeEngine {
   private winnerColor: Color | 'draw' | null = null;
   private moveCount = 0;
   private downPos = { x: 0, y: 0 };
+  private epTarget: { r: number; c: number } | null = null;
+  private castling = { wK: true, wQ: true, bK: true, bQ: true };
   public localSide: Color = 'w';
   public onOnlineMove?: (m: { fr: number; fc: number; tr: number; tc: number }) => void;
 
@@ -90,6 +92,8 @@ export class Chess3D extends BaseArcadeEngine {
     this.winnerText = null;
     this.winnerColor = null;
     this.moveCount = 0;
+    this.epTarget = null;
+    this.castling = { wK: true, wQ: true, bK: true, bQ: true };
     this.rebuildPieces();
     this.rebuildHighlights();
     this.emitState();
@@ -238,6 +242,14 @@ export class Chess3D extends BaseArcadeEngine {
             if (inBounds(r + dir, c + dc) && board[r + dir][c + dc]?.c === (side === 'w' ? 'b' : 'w')) {
               moves.push({ fr: r, fc: c, tr: r + dir, tc: c + dc });
             }
+            if (
+              board === this.board &&
+              this.epTarget &&
+              this.epTarget.r === r + dir &&
+              this.epTarget.c === c + dc
+            ) {
+              moves.push({ fr: r, fc: c, tr: r + dir, tc: c + dc });
+            }
           }
         } else if (p.k === 'n') {
           for (const [dr, dc] of [[-2, -1], [-2, 1], [-1, -2], [-1, 2], [1, -2], [1, 2], [2, -1], [2, 1]]) {
@@ -258,6 +270,20 @@ export class Chess3D extends BaseArcadeEngine {
               const nr = r + dr;
               const nc = c + dc;
               if (inBounds(nr, nc) && board[nr][nc]?.c !== side) moves.push({ fr: r, fc: c, tr: nr, tc: nc });
+            }
+          }
+          // Castling candidates (attack safety checked inside getLegalMoves)
+          if (board === this.board) {
+            const homeRow = side === 'w' ? 7 : 0;
+            if (r === homeRow && c === 4) {
+              const canK = side === 'w' ? this.castling.wK : this.castling.bK;
+              const canQ = side === 'w' ? this.castling.wQ : this.castling.bQ;
+              if (canK && !board[homeRow][5] && !board[homeRow][6] && board[homeRow][7]?.k === 'r') {
+                moves.push({ fr: r, fc: c, tr: homeRow, tc: 6 });
+              }
+              if (canQ && !board[homeRow][3] && !board[homeRow][2] && !board[homeRow][1] && board[homeRow][0]?.k === 'r') {
+                moves.push({ fr: r, fc: c, tr: homeRow, tc: 2 });
+              }
             }
           }
         }
@@ -286,6 +312,20 @@ export class Chess3D extends BaseArcadeEngine {
     const next = board.map((row) => row.slice());
     const p = next[m.fr][m.fc];
     if (!p) return next;
+    // En passant capture clears passed pawn behind destination
+    if (p.k === 'p' && m.fc !== m.tc && !next[m.tr][m.tc]) {
+      next[m.fr][m.tc] = null;
+    }
+    // Castling slides the rook across
+    if (p.k === 'k' && Math.abs(m.tc - m.fc) === 2) {
+      if (m.tc === 6) {
+        next[m.fr][5] = next[m.fr][7];
+        next[m.fr][7] = null;
+      } else if (m.tc === 2) {
+        next[m.fr][3] = next[m.fr][0];
+        next[m.fr][0] = null;
+      }
+    }
     const promo = p.k === 'p' && (m.tr === 0 || m.tr === 7) ? { c: p.c, k: 'q' as Kind } : { ...p };
     next[m.tr][m.tc] = promo;
     next[m.fr][m.fc] = null;
@@ -293,7 +333,17 @@ export class Chess3D extends BaseArcadeEngine {
   }
 
   private getLegalMoves(board: (Piece | null)[][], side: Color): Move[] {
-    return this.pseudoMoves(board, side).filter((m) => !this.isInCheck(this.cloneAndApply(board, m), side));
+    return this.pseudoMoves(board, side).filter((m) => {
+      const p = board[m.fr][m.fc];
+      if (p?.k === 'k' && Math.abs(m.tc - m.fc) === 2) {
+        if (this.isInCheck(board, side)) return false;
+        const stepC = m.tc === 6 ? 5 : 3;
+        if (this.isInCheck(this.cloneAndApply(board, { fr: m.fr, fc: m.fc, tr: m.fr, tc: stepC }), side)) {
+          return false;
+        }
+      }
+      return !this.isInCheck(this.cloneAndApply(board, m), side);
+    });
   }
 
   private evaluate(board: (Piece | null)[][]): number {
@@ -349,9 +399,23 @@ export class Chess3D extends BaseArcadeEngine {
   }
 
   private commitMove(m: Move, fromRemote = false) {
-    const captured = Boolean(this.board[m.tr][m.tc]);
+    const moving = this.board[m.fr][m.fc];
+    const captured = Boolean(this.board[m.tr][m.tc]) || (moving?.k === 'p' && m.fc !== m.tc);
     this.board = this.cloneAndApply(this.board, m);
     this.moveCount++;
+    // Update en passant & castling rights
+    this.epTarget =
+      moving?.k === 'p' && Math.abs(m.tr - m.fr) === 2
+        ? { r: (m.tr + m.fr) / 2, c: m.fc }
+        : null;
+    if (moving?.k === 'k') {
+      if (moving.c === 'w') { this.castling.wK = false; this.castling.wQ = false; }
+      else { this.castling.bK = false; this.castling.bQ = false; }
+    }
+    if ((m.fr === 7 && m.fc === 0) || (m.tr === 7 && m.tc === 0)) this.castling.wQ = false;
+    if ((m.fr === 7 && m.fc === 7) || (m.tr === 7 && m.tc === 7)) this.castling.wK = false;
+    if ((m.fr === 0 && m.fc === 0) || (m.tr === 0 && m.tc === 0)) this.castling.bQ = false;
+    if ((m.fr === 0 && m.fc === 7) || (m.tr === 0 && m.tc === 7)) this.castling.bK = false;
     if (!fromRemote && this.mode === 'online') {
       this.onOnlineMove?.(m);
     }

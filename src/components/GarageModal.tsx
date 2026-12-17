@@ -1,8 +1,10 @@
 'use client';
 
-import React, { useEffect } from 'react';
+import React, { useEffect, useState } from 'react';
 import { CAR_SPECS } from '@/games/world/physics/CarSpecs';
-import { X, Car, Palette, Gauge, ShieldCheck, Zap } from 'lucide-react';
+import { GARAGE_UPGRADES, getProgression, purchaseUpgrade, equipHornStyle, ProgressionState } from '@/lib/progression';
+import { soundEngine } from '@/lib/soundEngine';
+import { X, Car, Palette, Gauge, ShieldCheck, Zap, Coins, Check } from 'lucide-react';
 
 interface GarageModalProps {
   isOpen: boolean;
@@ -32,6 +34,15 @@ export const GarageModal: React.FC<GarageModalProps> = ({
   onSelectCar,
   onSelectPaint,
 }) => {
+  const [prog, setProg] = useState<ProgressionState>(() => getProgression());
+  const [shopMsg, setShopMsg] = useState<string | null>(null);
+
+  useEffect(() => {
+    if (isOpen) {
+      setProg(getProgression());
+      setShopMsg(null);
+    }
+  }, [isOpen]);
   useEffect(() => {
     if (!isOpen) return;
     const onKey = (e: KeyboardEvent) => {
@@ -62,17 +73,23 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                 TURBO CUSTOMS GARAGE
               </h2>
               <p className="text-xs text-slate-400">
-                Swap between all 7 performance cars or apply custom paint &amp; neon underglow
+                Swap 7 cars, apply custom paint, or spend IRAYA Coins on tuner upgrades
               </p>
             </div>
           </div>
-          <button
-            onClick={onClose}
-            className="p-2 rounded-2xl bg-white/5 hover:bg-white/15 text-slate-400 hover:text-white border border-white/10"
-            title="Close Garage (Esc)"
-          >
-            <X className="w-5 h-5" />
-          </button>
+          <div className="flex items-center gap-2">
+            <div className="flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-amber-500/15 border border-amber-400/40 text-amber-300 text-xs font-black">
+              <Coins className="w-3.5 h-3.5" />
+              <span>{prog.coins.toLocaleString()}</span>
+            </div>
+            <button
+              onClick={onClose}
+              className="p-2 rounded-2xl bg-white/5 hover:bg-white/15 text-slate-400 hover:text-white border border-white/10"
+              title="Close Garage (Esc)"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
 
         <div className="p-4 sm:p-5 overflow-y-auto space-y-5">
@@ -171,6 +188,74 @@ export const GarageModal: React.FC<GarageModalProps> = ({
                       }`}
                     >
                       {isActive ? 'Equipped' : 'Drive'}
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          </section>
+
+          {/* Tuner Shop & Horns (Coin Unlocks) */}
+          <section>
+            <div className="flex items-center justify-between gap-2 mb-2.5">
+              <div className="flex items-center gap-2 text-xs font-extrabold uppercase tracking-wider text-amber-300">
+                <Zap className="w-4 h-4" />
+                <span>Performance &amp; Horn Shop</span>
+              </div>
+              {shopMsg && <span className="text-[11px] font-bold text-cyan-300">{shopMsg}</span>}
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {GARAGE_UPGRADES.map((up) => {
+                const owned = prog.ownedUpgrades.includes(up.id);
+                const isEquippedHorn = up.hornStyle && prog.equippedHorn === up.hornStyle;
+                return (
+                  <button
+                    key={up.id}
+                    onClick={() => {
+                      if (owned && up.hornStyle) {
+                        const next = equipHornStyle(up.hornStyle);
+                        setProg(next);
+                        soundEngine.playCarHonk(up.hornStyle);
+                        setShopMsg(`Equipped ${up.name}!`);
+                      } else {
+                        const res = purchaseUpgrade(up.id);
+                        setProg(res.state);
+                        setShopMsg(res.message);
+                        if (res.ok) soundEngine.playWin();
+                        else soundEngine.playThud(0.15, 90);
+                      }
+                    }}
+                    className={`flex items-center justify-between gap-3 p-3 rounded-2xl border text-left transition-all active:scale-[0.98] ${
+                      isEquippedHorn || (owned && !up.hornStyle)
+                        ? 'bg-emerald-500/15 border-emerald-400/50'
+                        : 'bg-white/5 border-white/10 hover:border-amber-400/40'
+                    }`}
+                  >
+                    <div className="flex items-center gap-2.5 min-w-0">
+                      <span className="text-xl">{up.icon}</span>
+                      <div className="min-w-0">
+                        <div className="text-xs font-black text-white truncate">{up.name}</div>
+                        <div className="text-[10px] text-slate-400 leading-tight">{up.description}</div>
+                      </div>
+                    </div>
+                    <span
+                      className={`px-2.5 py-1 rounded-xl text-[10px] font-black uppercase shrink-0 flex items-center gap-1 ${
+                        isEquippedHorn || (owned && !up.hornStyle)
+                          ? 'bg-emerald-400 text-black'
+                          : owned
+                          ? 'bg-cyan-400 text-black'
+                          : 'bg-amber-400 text-black'
+                      }`}
+                    >
+                      {isEquippedHorn || (owned && !up.hornStyle) ? (
+                        <>
+                          <Check className="w-3 h-3" /> Active
+                        </>
+                      ) : owned ? (
+                        'Equip'
+                      ) : (
+                        `${up.cost} 🪙`
+                      )}
                     </span>
                   </button>
                 );

@@ -2,6 +2,15 @@ import * as THREE from 'three';
 import { buildRingRoad, getRingLanes } from './RingRoad';
 import { buildHarborCanal } from './HarborCanal';
 import { buildWorldExtras, STUNT_RAMPS, SPEED_TRAPS } from './WorldExtras';
+import { buildGoldenOrbsGroup, GOLDEN_ORBS, CITY_MISSIONS, CityMissionDef } from './CityMissions';
+import {
+  getProgression,
+  recordOrbCollected,
+  recordRampStunt,
+  recordSpeedTrapHit,
+  recordMissionCompleted,
+  addCoinsAndXp,
+} from '@/lib/progression';
 import { CITY_LANDMARKS, CityLandmarkDef, buildLandmarkMesh } from './CityLandmarks';
 import { GameId } from '@/lib/types';
 import { soundEngine } from '@/lib/soundEngine';
@@ -138,6 +147,10 @@ export class LoungeWorld {
   private bestTrapKmh = 0;
   private waypointBeaconGroup: THREE.Group | null = null;
   private activeWaypoint: { x: number; z: number; label: string } | null = null;
+  private orbsGroup: THREE.Group | null = null;
+  private orbMeshes: Map<string, THREE.Mesh> = new Map();
+  private activeMission: { def: CityMissionDef; timeLeft: number } | null = null;
+  public onMissionUpdate?: (mission: { id: string; title: string; dropoffLabel: string; dropoffX: number; dropoffZ: number; timeLeft: number } | null) => void;
 
   // Live Online Co-Op Friend inside 3D City
   private remoteFriend: {
@@ -336,6 +349,7 @@ export class LoungeWorld {
         collisions.registerCivicLandmark(lm.x, lm.z, lm.width, lm.height, lm.depth, lm.yaw);
       });
       this.vehiclePhysics = new VehiclePhysics(this.cars[0].car.group.position, this.cars[0].spec);
+      this.syncGarageUpgrades();
       this.playerPhysics = new PlayerPhysics(this.playerPosition);
       this.cars.forEach((c) => this.parkCar(c));
       // Chunks streamed in before Rapier finished loading have no colliders yet - rebuild them
@@ -353,6 +367,10 @@ export class LoungeWorld {
     const extras = buildWorldExtras();
     this.speedTrapPulses = extras.pulses;
     this.scene.add(extras.group);
+    const orbsBuilt = buildGoldenOrbsGroup(getProgression().orbsCollected);
+    this.orbsGroup = orbsBuilt.group;
+    this.orbMeshes = orbsBuilt.orbMeshes;
+    this.scene.add(this.orbsGroup);
     this.buildGameBuildings();
     this.buildCityLandmarks();
     this.buildVoxelClouds();
@@ -1858,6 +1876,17 @@ export class LoungeWorld {
       return { ok: true, message: msg };
     }
 
+    const MISSION_BY_LANDMARK: Record<string, string> = {
+      'freshmart-shop': 'mission-freshmart',
+      'national-bank': 'mission-bank',
+      'police-hq': 'mission-police',
+      'fire-station': 'mission-fire',
+    };
+    if (MISSION_BY_LANDMARK[id]) {
+      const mRes = this.startCityMission(MISSION_BY_LANDMARK[id]);
+      return { ok: mRes.ok, message: mRes.message };
+    }
+
     return { ok: false, message: 'No service available at this building' };
   }
 
@@ -1989,6 +2018,11 @@ export class LoungeWorld {
     if ((e.code === 'KeyR' || key === 'r') && this.isDriving) {
       if (e.repeat) return;
       this.resetCarToRoad();
+      return;
+    }
+    if ((e.code === 'KeyH' || key === 'h') && this.isDriving) {
+      if (e.repeat) return;
+      this.triggerHorn();
       return;
     }
 
@@ -2515,11 +2549,60 @@ export class LoungeWorld {
       const s = 1.0 + Math.sin(pulseNow) * 0.12;
       pr.scale.set(s, s, 1);
     }
+
+    const actorPos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
+
+    // Spin & collect Golden IRAYA Orbs
+    for (const [orbId, mesh] of this.orbMeshes.entries()) {
+      mesh.rotation.y += delta * 2.2;
+      mesh.position.y = 1.35 + Math.sin(pulseNow + mesh.position.x) * 0.25;
+      if (Math.hypot(actorPos.x - mesh.position.x, actorPos.z - mesh.position.z) < 3.8) {
+        this.orbsGroup?.remove(mesh);
+        this.orbMeshes.delete(orbId);
+        const res = recordOrbCollected(orbId);
+        soundEngine.playOrbCollect();
+        const def = GOLDEN_ORBS.find((o) => o.id === orbId);
+        this.onHintMessage?.(
+          `✨ Orb Collected (${res.state.orbsCollected.length}/${GOLDEN_ORBS.length})${def ? `: ${def.label}` : ''} +80 🪙!`
+        );
+      }
+    }
+
+    // Active Timed City Mission check
+    if (this.activeMission) {
+      this.activeMission.timeLeft -= delta;
+      const m = this.activeMission.def;
+      if (Math.hypot(actorPos.x - m.dropoffX, actorPos.z - m.dropoffZ) < 16) {
+        this.activeMission = null;
+        this.clearGpsWaypoint();
+        this.onWaypointArrived?.();
+        recordMissionCompleted(m.rewardCoins, m.rewardXp);
+        soundEngine.playWin();
+        this.onHintMessage?.(`🏆 ${m.title} Complete! +${m.rewardCoins} 🪙 +${m.rewardXp} XP`);
+        this.onMissionUpdate?.(null);
+      } else if (this.activeMission.timeLeft <= 0) {
+        this.activeMission = null;
+        this.clearGpsWaypoint();
+        this.onWaypointArrived?.();
+        soundEngine.playThud(0.3, 95);
+        this.onHintMessage?.(`⏱️ Mission Expired: ${m.title} — try again!`);
+        this.onMissionUpdate?.(null);
+      } else {
+        this.onMissionUpdate?.({
+          id: m.id,
+          title: m.title,
+          dropoffLabel: m.dropoffLabel,
+          dropoffX: m.dropoffX,
+          dropoffZ: m.dropoffZ,
+          timeLeft: Math.ceil(this.activeMission.timeLeft),
+        });
+      }
+    }
+
     if (this.waypointBeaconGroup && this.activeWaypoint) {
       const dMesh = this.waypointBeaconGroup.getObjectByName('diamond');
       if (dMesh) dMesh.rotation.y += delta * 2.2;
-      const pPos = this.isDriving ? this.playerCar.group.position : this.playerPosition;
-      if (Math.hypot(pPos.x - this.activeWaypoint.x, pPos.z - this.activeWaypoint.z) < 16) {
+      if (Math.hypot(actorPos.x - this.activeWaypoint.x, actorPos.z - this.activeWaypoint.z) < 16) {
         const lbl = this.activeWaypoint.label;
         this.clearGpsWaypoint();
         soundEngine.playWin();
@@ -2534,11 +2617,19 @@ export class LoungeWorld {
       const speedAbs = Math.abs(this.playerCar.speed);
       const kmh = Math.round(speedAbs * 3.6);
 
+      const banked = this.vehiclePhysics?.consumeBankedDrift() || 0;
+      if (banked >= 100) {
+        const bonusCoins = Math.min(80, Math.max(10, Math.round(banked / 40)));
+        addCoinsAndXp(bonusCoins, Math.round(bonusCoins * 0.8));
+        this.onHintMessage?.(`🔥 Drift Banked (+${banked} pts) -> +${bonusCoins} 🪙!`);
+      }
+
       if (speedAbs > 10 && nowMs - this.lastRampLaunchAt > 1600) {
         for (const rmp of STUNT_RAMPS) {
           if (Math.hypot(cPos.x - rmp.x, cPos.z - rmp.z) < 4.5) {
             this.lastRampLaunchAt = nowMs;
             this.vehiclePhysics?.launchVertical(11.5, 6.0);
+            recordRampStunt(rmp.id);
             soundEngine.playWin();
             this.onHintMessage?.(`🛫 STUNT AIR (${rmp.label})! +${kmh} km/h`);
             break;
@@ -2552,6 +2643,7 @@ export class LoungeWorld {
             this.lastTrapFlashAt = nowMs;
             const isRec = kmh > this.bestTrapKmh;
             if (isRec) this.bestTrapKmh = kmh;
+            recordSpeedTrapHit(trp.id);
             soundEngine.playPlace('X');
             this.onHintMessage?.(
               `📸 ${trp.label}: ${kmh} km/h${isRec ? ' • NEW RECORD!' : ''}`
@@ -2995,6 +3087,44 @@ export class LoungeWorld {
       rf.avatar.update(delta, moving, true, false);
     }
     rf.nameplate.lookAt(this.camera.position);
+  }
+
+  public syncGarageUpgrades() {
+    if (!this.vehiclePhysics) return;
+    const owned = getProgression().ownedUpgrades;
+    this.vehiclePhysics.turboUpgrade = owned.includes('turbo-stage');
+    this.vehiclePhysics.twinNitroUpgrade = owned.includes('twin-nitro');
+  }
+
+  public triggerHorn() {
+    soundEngine.playCarHonk(getProgression().equippedHorn);
+  }
+
+  public startCityMission(missionId?: string): { ok: boolean; message: string } {
+    const def = missionId
+      ? CITY_MISSIONS.find((m) => m.id === missionId)
+      : CITY_MISSIONS[Math.floor(Math.random() * CITY_MISSIONS.length)];
+    if (!def) return { ok: false, message: 'Mission unavailable' };
+    this.activeMission = { def, timeLeft: def.timeLimitSec };
+    this.setGpsWaypoint(def.dropoffX, def.dropoffZ, def.dropoffLabel);
+    soundEngine.playPlace('O');
+    const msg = `🚚 ${def.title}: Reach ${def.dropoffLabel} in ${def.timeLimitSec}s (+${def.rewardCoins} 🪙)!`;
+    this.onHintMessage?.(msg);
+    this.onMissionUpdate?.({
+      id: def.id,
+      title: def.title,
+      dropoffLabel: def.dropoffLabel,
+      dropoffX: def.dropoffX,
+      dropoffZ: def.dropoffZ,
+      timeLeft: def.timeLimitSec,
+    });
+    return { ok: true, message: msg };
+  }
+
+  public cancelCityMission() {
+    this.activeMission = null;
+    this.clearGpsWaypoint();
+    this.onMissionUpdate?.(null);
   }
 
   public setGpsWaypoint(x: number, z: number, label: string) {

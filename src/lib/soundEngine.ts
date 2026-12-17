@@ -708,28 +708,48 @@ class SoundEngine {
     }
   }
 
-  public playCarHonk() {
+  public playCarHonk(style: 'classic' | 'cyber' | 'siren' = 'classic') {
     if (!this.enabled) return;
     this.initContext();
     if (!this.ctx) return;
 
     const now = this.ctx.currentTime;
-    [340, 420].forEach((freq) => {
+    const freqs =
+      style === 'siren' ? [680, 920] : style === 'cyber' ? [440, 660, 880] : [340, 420];
+    freqs.forEach((freq, idx) => {
       if (!this.ctx) return;
       const osc = this.ctx.createOscillator();
       const gain = this.ctx.createGain();
-
-      osc.type = 'triangle';
-      osc.frequency.setValueAtTime(freq, now);
-
-      gain.gain.setValueAtTime(0.2, now);
-      gain.gain.exponentialRampToValueAtTime(0.001, now + 0.35);
-
+      osc.type = style === 'cyber' ? 'sawtooth' : style === 'siren' ? 'square' : 'triangle';
+      const startAt = style === 'siren' ? now + idx * 0.14 : now;
+      const dur = style === 'siren' ? 0.14 : 0.32;
+      osc.frequency.setValueAtTime(freq, startAt);
+      gain.gain.setValueAtTime(style === 'siren' ? 0.12 : 0.18, startAt);
+      gain.gain.exponentialRampToValueAtTime(0.001, startAt + dur);
       osc.connect(gain);
       gain.connect(this.ctx.destination);
+      osc.start(startAt);
+      osc.stop(startAt + dur);
+    });
+  }
 
-      osc.start(now);
-      osc.stop(now + 0.35);
+  public playOrbCollect() {
+    if (!this.enabled) return;
+    this.initContext();
+    if (!this.ctx) return;
+    const now = this.ctx.currentTime;
+    [587.33, 880, 1174.66].forEach((freq, idx) => {
+      if (!this.ctx) return;
+      const osc = this.ctx.createOscillator();
+      const gain = this.ctx.createGain();
+      osc.type = 'sine';
+      osc.frequency.setValueAtTime(freq, now + idx * 0.055);
+      gain.gain.setValueAtTime(0.14, now + idx * 0.055);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + idx * 0.055 + 0.18);
+      osc.connect(gain);
+      gain.connect(this.ctx.destination);
+      osc.start(now + idx * 0.055);
+      osc.stop(now + idx * 0.055 + 0.18);
     });
   }
 }

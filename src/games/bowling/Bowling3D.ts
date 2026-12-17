@@ -33,6 +33,9 @@ export class Bowling3D extends BaseArcadeEngine {
 
   private frame = 1;
   private rollInFrame = 1;
+  private frameFirstPins = 0;
+  private tenthBonusAllowed = false;
+  private rolls: number[] = [];
   private pinsLeftMask: boolean[] = Array(10).fill(true);
   private frameScores: string[] = [];
   private totalScore = 0;
@@ -113,6 +116,9 @@ export class Bowling3D extends BaseArcadeEngine {
   public reset(): void {
     this.frame = 1;
     this.rollInFrame = 1;
+    this.frameFirstPins = 0;
+    this.tenthBonusAllowed = false;
+    this.rolls = [];
     this.pinsLeftMask = Array(10).fill(true);
     this.frameScores = [];
     this.totalScore = 0;
@@ -278,6 +284,33 @@ export class Bowling3D extends BaseArcadeEngine {
     }
   }
 
+  private computeOfficialBowlingTotal(): number {
+    let total = 0;
+    let idx = 0;
+    for (let f = 1; f <= 10; f++) {
+      if (idx >= this.rolls.length) break;
+      const r1 = this.rolls[idx] ?? 0;
+      if (f < 10) {
+        if (r1 === 10) {
+          total += 10 + (this.rolls[idx + 1] ?? 0) + (this.rolls[idx + 2] ?? 0);
+          idx += 1;
+        } else {
+          const r2 = this.rolls[idx + 1] ?? 0;
+          if (r1 + r2 === 10) {
+            total += 10 + (this.rolls[idx + 2] ?? 0);
+          } else {
+            total += r1 + r2;
+          }
+          idx += 2;
+        }
+      } else {
+        total += r1 + (this.rolls[idx + 1] ?? 0) + (this.rolls[idx + 2] ?? 0);
+        idx += 3;
+      }
+    }
+    return total;
+  }
+
   private finishRoll() {
     let knockedNow = 0;
     this.pins.forEach((p, idx) => {
@@ -287,34 +320,67 @@ export class Bowling3D extends BaseArcadeEngine {
       }
     });
 
-    const totalKnockedThisFrame = this.pinsLeftMask.filter((s) => !s).length;
-    const isStrike = this.rollInFrame === 1 && totalKnockedThisFrame === 10;
-    const isSpare = this.rollInFrame === 2 && totalKnockedThisFrame === 10;
+    this.rolls.push(knockedNow);
+    this.totalScore = this.computeOfficialBowlingTotal();
 
-    if (isStrike) {
-      this.totalScore += 30;
-      this.frameScores.push('X');
-      this.lastEventText = `FRAME ${this.frame}: STRIKE!! (+30 pts)`;
-      soundEngine.playWin();
-      this.advanceFrame();
-    } else if (this.rollInFrame === 1) {
-      this.totalScore += knockedNow * 2;
-      this.lastEventText = `Knocked ${knockedNow} pins — Roll 2!`;
-      this.rollInFrame = 2;
-      this.spawnPins();
-      this.readyBall();
-    } else {
-      if (isSpare) {
-        this.totalScore += knockedNow * 2 + 10;
-        this.frameScores.push('/');
-        this.lastEventText = `FRAME ${this.frame}: SPARE! (+bonus)`;
+    if (this.frame < 10) {
+      const totalKnocked = this.pinsLeftMask.filter((s) => !s).length;
+      if (this.rollInFrame === 1 && knockedNow === 10) {
+        this.frameScores.push('X');
+        this.lastEventText = `FRAME ${this.frame}: STRIKE!!`;
         soundEngine.playWin();
+        this.advanceFrame();
+      } else if (this.rollInFrame === 1) {
+        this.frameFirstPins = knockedNow;
+        this.rollInFrame = 2;
+        this.lastEventText = `Knocked ${knockedNow} pins — Roll 2!`;
+        this.spawnPins();
+        this.readyBall();
       } else {
-        this.totalScore += knockedNow * 2;
-        this.frameScores.push(String(totalKnockedThisFrame));
-        this.lastEventText = `Frame ${this.frame}: ${totalKnockedThisFrame}/10 pins`;
+        const isSpare = this.frameFirstPins + knockedNow === 10;
+        this.frameScores.push(isSpare ? `${this.frameFirstPins}/` : `${this.frameFirstPins}+${knockedNow}`);
+        this.lastEventText = isSpare
+          ? `FRAME ${this.frame}: SPARE!`
+          : `Frame ${this.frame}: ${totalKnocked}/10 pins`;
+        if (isSpare) soundEngine.playWin();
+        this.advanceFrame();
       }
-      this.advanceFrame();
+    } else {
+      // Official 10th Frame (3-ball bonus if strike or spare)
+      if (this.rollInFrame === 1) {
+        this.frameFirstPins = knockedNow;
+        if (knockedNow === 10) {
+          this.tenthBonusAllowed = true;
+          this.pinsLeftMask = Array(10).fill(true);
+          soundEngine.playWin();
+          this.lastEventText = '10th Frame STRIKE! Bonus Roll 2!';
+        } else {
+          this.lastEventText = `10th Frame: ${knockedNow} pins — Roll 2!`;
+        }
+        this.rollInFrame = 2;
+        this.spawnPins();
+        this.readyBall();
+      } else if (this.rollInFrame === 2) {
+        const clearedDeck = knockedNow === 10 || (this.frameFirstPins < 10 && this.frameFirstPins + knockedNow === 10);
+        if (clearedDeck) this.tenthBonusAllowed = true;
+        if (this.tenthBonusAllowed) {
+          if (clearedDeck || this.pinsLeftMask.every((s) => !s)) {
+            this.pinsLeftMask = Array(10).fill(true);
+          }
+          if (clearedDeck) soundEngine.playWin();
+          this.rollInFrame = 3;
+          this.lastEventText = '10th Frame BONUS Roll 3!';
+          this.spawnPins();
+          this.readyBall();
+        } else {
+          this.frameScores.push(`${this.frameFirstPins}+${knockedNow}`);
+          this.advanceFrame();
+        }
+      } else {
+        this.frameScores.push(`F10(${knockedNow})`);
+        soundEngine.playWin();
+        this.advanceFrame();
+      }
     }
 
     this.emitState();
@@ -327,9 +393,11 @@ export class Bowling3D extends BaseArcadeEngine {
       this.guideLine.visible = false;
       return;
     }
-    this.frame++;
-    this.rollInFrame = 1;
-    this.pinsLeftMask = Array(10).fill(true);
+      this.frame++;
+      this.rollInFrame = 1;
+      this.frameFirstPins = 0;
+      this.tenthBonusAllowed = false;
+      this.pinsLeftMask = Array(10).fill(true);
     this.spawnPins();
     this.readyBall();
   }
@@ -377,9 +445,12 @@ export class Bowling3D extends BaseArcadeEngine {
     this.onArcadeUpdate?.({
       gameId: 'bowling',
       headline: this.isOver
-        ? `10 Frames Complete! Score: ${this.totalScore}`
+        ? `10 Frames Complete! Official Score: ${this.totalScore}`
         : `Frame ${this.frame}/10 • Roll ${this.rollInFrame}`,
-      subline: this.lastEventText,
+      subline:
+        this.frameScores.length > 0
+          ? `${this.lastEventText}  [${this.frameScores.join(' | ')}]`
+          : this.lastEventText,
       scorePrimary: this.totalScore,
       scoreSecondary: this.frame,
       scoreLabelPrimary: 'Score',

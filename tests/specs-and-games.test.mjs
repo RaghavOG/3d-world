@@ -292,5 +292,20 @@ describe('City Landmarks & Game Venue Road Clearance', () => {
     const mapModalSrc = readFileSync(new URL('../src/components/WorldMapModal.tsx', import.meta.url), 'utf8');
     assert.ok(mapModalSrc.includes('rx === 40') && mapModalSrc.includes('rz === 40') && mapModalSrc.includes('Arcade & Targets'), 'WorldMapModal must highlight central boulevard (40,40) and cover all categories');
     assert.ok(worldSrc.includes('buildStationRoofProp') && worldSrc.includes('setGpsWaypoint'), 'LoungeWorld must render custom 3D arena roof silhouettes and GPS beacons');
+
+    const { GOLDEN_ORBS, CITY_MISSIONS } = await import('../src/games/world/CityMissions.ts');
+    const { GARAGE_UPGRADES, getDriverLevel } = await import('../src/lib/progression.ts');
+    assert.equal(GOLDEN_ORBS.length, 20);
+    assert.equal(CITY_MISSIONS.length, 4);
+    assert.equal(GARAGE_UPGRADES.length, 4);
+    assert.equal(getDriverLevel(520).level, 3);
+    const npcSrc = readFileSync(new URL('../src/games/world/NPCManager.ts', import.meta.url), 'utf8');
+    assert.ok(!npcSrc.includes('coming soon'), 'NPC dialogues must reflect all 11 live playable arenas');
+    assert.ok(npcSrc.includes('darts-501') && npcSrc.includes('mini-golf') && npcSrc.includes('table-tennis'));
+
+    const chessSrc = readFileSync(new URL('../src/games/chess/Chess3D.ts', import.meta.url), 'utf8');
+    assert.ok(chessSrc.includes('epTarget') && chessSrc.includes('castling'), 'Chess3D must support castling and en passant');
+    const bowlSrc = readFileSync(new URL('../src/games/bowling/Bowling3D.ts', import.meta.url), 'utf8');
+    assert.ok(bowlSrc.includes('computeOfficialBowlingTotal') && bowlSrc.includes('tenthBonusAllowed'), 'Bowling3D must compute official carryover & 10th-frame bonus scoring');
   });
 });

@@ -27,6 +27,8 @@ export class VehiclePhysics {
   public steerAngle = 0; // + = left (yaw increases)
   public isBoosting = false;
   public nitroFuel = 100; // 0..100 rechargeable via cruise/drift or HyperCharge EV Station
+  public turboUpgrade = false;
+  public twinNitroUpgrade = false;
   public gear = 1;
   public rpm = 0; // 0..1
 
@@ -36,6 +38,14 @@ export class VehiclePhysics {
   public driftPoints = 0;
   public driftComboMultiplier = 1.0;
   private driftTimer = 0;
+  private driftSessionPoints = 0;
+  private pendingDriftBank = 0;
+
+  public consumeBankedDrift(): number {
+    const val = this.pendingDriftBank;
+    this.pendingDriftBank = 0;
+    return val;
+  }
 
   private currentYaw = 0;
   private halfY = 0.45;
@@ -153,10 +163,12 @@ export class VehiclePhysics {
     if (this.isBoosting) {
       this.nitroFuel = Math.max(0, this.nitroFuel - dt * 13.5);
     } else {
-      const regenRate = this.isDrifting ? 9.0 : 4.5;
+      const baseRegen = this.isDrifting ? 9.0 : 4.5;
+      const regenRate = this.twinNitroUpgrade ? baseRegen * 1.5 : baseRegen;
       this.nitroFuel = Math.min(100, this.nitroFuel + dt * regenRate);
     }
-    const topSpeed = this.isBoosting ? s.boostSpeed : s.maxSpeed;
+    const boostCap = this.turboUpgrade ? s.boostSpeed * 1.12 : s.boostSpeed;
+    const topSpeed = this.isBoosting ? boostCap : s.maxSpeed;
 
     // throttle pedal responds snappily without teleporting
     const wantThrottle = Math.max(0, throttleInput);
@@ -270,10 +282,16 @@ export class VehiclePhysics {
       const slip = (Math.atan2(Math.abs(vLat), Math.max(2.5, Math.abs(newFwd))) * 180) / Math.PI;
       this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, Math.min(55, slip * 1.3), Math.min(1, dt * 8));
       if (this.driftAngle > 8) {
-        this.driftPoints += Math.round(this.driftAngle * Math.abs(newFwd) * dt * 2.8 * this.driftComboMultiplier);
+        const pts = Math.round(this.driftAngle * Math.abs(newFwd) * dt * 2.8 * this.driftComboMultiplier);
+        this.driftPoints += pts;
+        this.driftSessionPoints += pts;
         this.driftComboMultiplier = Math.min(5.0, 1.0 + this.driftTimer * 0.55);
       }
     } else {
+      if (this.driftSessionPoints >= 100) {
+        this.pendingDriftBank += this.driftSessionPoints;
+      }
+      this.driftSessionPoints = 0;
       this.driftTimer = 0;
       this.driftComboMultiplier = 1.0;
       this.driftAngle = THREE.MathUtils.lerp(this.driftAngle, 0, Math.min(1, dt * 10));

@@ -10,11 +10,13 @@ import { CityMinimap } from './CityMinimap';
 import { WorldMapModal, MapMarkerPoint } from './WorldMapModal';
 import { GarageModal } from './GarageModal';
 import { GameId } from '@/lib/types';
-import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare, Eye, Trophy, Swords, Wrench, Zap, Heart, Globe } from 'lucide-react';
+import { Play, Compass, Car, Footprints, Sparkles, Volume2, VolumeX, Map, MessageSquare, Eye, Trophy, Swords, Wrench, Zap, Heart, Globe, Coins, Flag, X } from 'lucide-react';
 import { soundEngine } from '@/lib/soundEngine';
 import { mcpBridge } from '@/lib/mcpBridge';
 import { useOnlineRoom } from '@/lib/useOnlineRoom';
 import { OnlineRoomModal } from './OnlineRoomModal';
+import { getProgression, getDriverLevel, ProgressionState } from '@/lib/progression';
+import { GOLDEN_ORBS } from '@/games/world/CityMissions';
 
 interface WorldCanvasProps {
   onLaunchGame: (gameId: GameId) => void;
@@ -75,6 +77,9 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   const [friendLabel, setFriendLabel] = useState<string>('Friend');
   const [friendMarker, setFriendMarker] = useState<{ x: number; z: number; label: string } | null>(null);
   const [waypoint, setWaypoint] = useState<{ x: number; z: number; label: string } | null>(null);
+  const [progression, setProgression] = useState<ProgressionState>(() => getProgression());
+  const [isProgressOpen, setIsProgressOpen] = useState(false);
+  const [activeMission, setActiveMission] = useState<{ id: string; title: string; dropoffLabel: string; dropoffX: number; dropoffZ: number; timeLeft: number } | null>(null);
   const [isWorldLoading, setIsWorldLoading] = useState(true);
 
   const cityOnline = useOnlineRoom({
@@ -157,6 +162,15 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     world.onWaypointArrived = () => {
       setWaypoint(null);
     };
+    world.onMissionUpdate = (m) => {
+      setActiveMission(m);
+    };
+
+    const syncProg = () => {
+      setProgression(getProgression());
+      worldRef.current?.syncGarageUpgrades();
+    };
+    window.addEventListener('iraya:progression', syncProg);
 
     world.init(containerRef.current);
     world.setPlayerName(playerName);
@@ -250,6 +264,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
       window.removeEventListener('keydown', handleKeyDown);
       window.removeEventListener('resize', checkMobile);
       window.removeEventListener('resize', checkOrientation);
+      window.removeEventListener('iraya:progression', syncProg);
       world.destroy();
       worldRef.current = null;
       mcpBridge.setWorld(null);
@@ -559,6 +574,29 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
             <span>🤝 {friendLabel}: {friendDistM}m • Warp</span>
           </button>
         )}
+
+        <button
+          onClick={() => setIsProgressOpen((p) => !p)}
+          className="flex items-center gap-2 px-3 py-2 rounded-2xl bg-amber-500/15 hover:bg-amber-500/25 border border-amber-400/40 text-xs font-black text-amber-200 shadow-xl transition-all active:scale-95"
+          title="View IRAYA Coins, Driver Level, Orbs & Start City Jobs"
+        >
+          <Coins className="w-3.5 h-3.5 text-amber-400" />
+          <span>{progression.coins.toLocaleString()}</span>
+          <span className="text-[10px] px-1.5 py-0.5 rounded bg-black/40 text-cyan-300 font-bold">
+            Lv.{getDriverLevel(progression.xp).level}
+          </span>
+        </button>
+
+        {!activeMission && (
+          <button
+            onClick={() => worldRef.current?.startCityMission()}
+            className="flex items-center gap-1.5 px-3 py-2 rounded-2xl bg-emerald-500/20 hover:bg-emerald-500/30 border border-emerald-400/40 text-xs font-bold text-emerald-200 shadow-xl transition-all active:scale-95"
+            title="Start a timed City Delivery / Civic Dispatch mission"
+          >
+            <Flag className="w-3.5 h-3.5" />
+            <span>City Job</span>
+          </button>
+        )}
       </div>
 
       {/* Mobile Compact Header Bar (Non-overlapping icons) */}
@@ -612,6 +650,13 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
               <div className="flex flex-col items-end gap-1.5">
                 {/* Compact Car Action Row */}
                 <div className="flex items-center gap-1">
+                  <button
+                    onClick={() => worldRef.current?.triggerHorn()}
+                    className="px-2 py-1 rounded-lg bg-amber-500/30 text-amber-200 border border-amber-400/40 text-[10px] font-black uppercase tracking-wider shadow active:scale-90"
+                    title="Car Horn"
+                  >
+                    📣
+                  </button>
                   <button
                     onClick={() => {
                       if (worldRef.current) {
@@ -943,6 +988,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
           'medcare-pharmacy': 'Restore +50 HP [E]',
           'metro-cafe': 'Espresso Boost [E]',
           'spice-diner': 'Restore +35 HP [E]',
+          'freshmart-shop': 'Start Delivery [E]',
+          'national-bank': 'Vault Run [E]',
+          'police-hq': 'Police Dispatch [E]',
+          'fire-station': 'Emergency Sprint [E]',
         };
         const actionText = SERVICE_LABELS[nearbyLandmark.id];
         return (
@@ -997,6 +1046,91 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         </div>
       )}
 
+      {/* Active Timed City Mission HUD Banner */}
+      {activeMission && (
+        <div className="fixed top-14 left-1/2 -translate-x-1/2 z-40 flex items-center gap-3 px-4 py-1.5 rounded-full bg-slate-900/95 border border-emerald-400/50 text-xs font-bold text-white shadow-2xl backdrop-blur-md">
+          <span className="text-emerald-300">🚚 {activeMission.title}</span>
+          <span className="text-slate-300">→ {activeMission.dropoffLabel} ({Math.round(Math.hypot(playerPos.x - activeMission.dropoffX, playerPos.z - activeMission.dropoffZ))}m)</span>
+          <span className="px-2 py-0.5 rounded-full bg-amber-400 text-black font-mono font-black">
+            {activeMission.timeLeft}s
+          </span>
+          <button
+            onClick={() => worldRef.current?.cancelCityMission()}
+            className="text-slate-400 hover:text-rose-400"
+            title="Cancel Mission"
+          >
+            ✕
+          </button>
+        </div>
+      )}
+
+      {/* Career & City Progress Drawer */}
+      {isProgressOpen && (
+        <div className="fixed top-32 left-4 z-45 w-72 rounded-3xl bg-slate-900/95 border border-amber-400/40 p-4 shadow-2xl backdrop-blur-xl text-xs text-slate-200 animate-in fade-in duration-150">
+          <div className="flex items-center justify-between mb-3">
+            <div>
+              <div className="font-black text-white text-sm">
+                Lv.{getDriverLevel(progression.xp).level} • {getDriverLevel(progression.xp).title}
+              </div>
+              <div className="text-[11px] text-amber-300 font-bold">
+                🪙 {progression.coins.toLocaleString()} Coins • {progression.xp} XP
+              </div>
+            </div>
+            <button onClick={() => setIsProgressOpen(false)} className="p-1.5 rounded-lg bg-white/5 hover:bg-white/15">
+              <X className="w-3.5 h-3.5" />
+            </button>
+          </div>
+          <div className="w-full h-1.5 rounded-full bg-white/10 overflow-hidden mb-3">
+            <div
+              className="h-full bg-gradient-to-r from-amber-400 to-cyan-400"
+              style={{ width: `${getDriverLevel(progression.xp).progressPct}%` }}
+            />
+          </div>
+          <div className="space-y-1.5 text-[11px]">
+            <div className="flex justify-between">
+              <span className="text-slate-400">🪙 Golden Orbs Found</span>
+              <span className="font-mono font-bold text-amber-300">{progression.orbsCollected.length} / {GOLDEN_ORBS.length}</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">🛫 Stunt Ramps Hit</span>
+              <span className="font-mono font-bold text-cyan-300">{progression.rampsHit.length} / 4</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">📸 Speed Traps Beaten</span>
+              <span className="font-mono font-bold text-orange-300">{progression.trapsBeaten.length} / 4</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">🏆 Arenas Conquered</span>
+              <span className="font-mono font-bold text-emerald-300">{progression.gamesWon.length} / 11</span>
+            </div>
+            <div className="flex justify-between">
+              <span className="text-slate-400">🚚 City Jobs Done</span>
+              <span className="font-mono font-bold text-white">{progression.missionsCompleted}</span>
+            </div>
+          </div>
+          <div className="mt-3 pt-2.5 border-t border-white/10 flex gap-2">
+            <button
+              onClick={() => {
+                setIsProgressOpen(false);
+                worldRef.current?.startCityMission();
+              }}
+              className="flex-1 py-1.5 rounded-xl bg-emerald-400 text-black font-black text-[11px] uppercase"
+            >
+              Start City Job
+            </button>
+            <button
+              onClick={() => {
+                setIsProgressOpen(false);
+                setIsGarageOpen(true);
+              }}
+              className="flex-1 py-1.5 rounded-xl bg-amber-400 text-black font-black text-[11px] uppercase"
+            >
+              Tuner Shop
+            </button>
+          </div>
+        </div>
+      )}
+
       {/* Hint Toast (e.g., pressing F when not near a car) */}
       {hintToast && (
         <div className="absolute top-16 left-1/2 -translate-x-1/2 z-50 pointer-events-none animate-in fade-in duration-150">
@@ -1027,7 +1161,10 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         isOpen={isGarageOpen}
         activeCarId={activeCarId}
         activePaintHex={activePaintHex}
-        onClose={() => setIsGarageOpen(false)}
+        onClose={() => {
+          setIsGarageOpen(false);
+          worldRef.current?.syncGarageUpgrades();
+        }}
         onSelectCar={(specId) => worldRef.current?.swapPlayerCarSpec(specId)}
         onSelectPaint={(hexColor) => worldRef.current?.customizePlayerCarPaint(hexColor)}
       />

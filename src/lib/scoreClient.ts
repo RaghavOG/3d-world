@@ -1,4 +1,5 @@
-import { GameId } from './types';
+import type { GameId } from './types';
+import { recordArenaWin } from './progression';
 
 export function getSavedPlayerName(): string {
   if (typeof window === 'undefined') return 'Player';
@@ -35,6 +36,7 @@ export async function submitGameScore(
   if (typeof window === 'undefined' || !Number.isFinite(score) || score < 0) return false;
   const resolvedOutcome: 'win' | 'loss' | 'draw' = outcome ?? (score > 0 ? 'win' : 'draw');
   if (resolvedOutcome === 'draw' && score <= 0) return false;
+  if (resolvedOutcome === 'win') recordArenaWin(gameId);
 
   const streak = nextWinStreak(gameId, resolvedOutcome);
   try {
