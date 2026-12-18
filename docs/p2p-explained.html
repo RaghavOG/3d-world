@@ -1,0 +1,270 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>How Peer-to-Peer Works in IRAYA 3D — Interview Guide</title>
+<style>
+  :root{--bg:#0b1020;--card:#131a2e;--line:#243051;--tx:#e6ebf7;--mut:#93a0c0;--cy:#22d3ee;--am:#fbbf24;--rs:#fb7185;--gr:#34d399;--pu:#a78bfa}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--tx);font:16px/1.65 system-ui,Segoe UI,Roboto,sans-serif}
+  .wrap{max-width:900px;margin:0 auto;padding:32px 20px 80px}
+  h1{font-size:2rem;margin:0 0 6px}
+  h2{font-size:1.4rem;margin:44px 0 12px;padding-top:8px;border-top:1px solid var(--line);color:var(--cy)}
+  h3{font-size:1.05rem;margin:22px 0 6px;color:var(--am)}
+  p{margin:10px 0}
+  .sub{color:var(--mut)}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:14px;padding:16px 18px;margin:14px 0}
+  .tldr{border-left:4px solid var(--cy)}
+  .warn{border-left:4px solid var(--rs)}
+  .ok{border-left:4px solid var(--gr)}
+  code,pre{font-family:ui-monospace,Consolas,monospace;font-size:.88rem}
+  code{background:#0a0f1d;border:1px solid var(--line);border-radius:6px;padding:1px 6px}
+  pre{background:#0a0f1d;border:1px solid var(--line);border-radius:10px;padding:14px;overflow:auto;line-height:1.5}
+  table{width:100%;border-collapse:collapse;margin:12px 0;font-size:.93rem}
+  th,td{border:1px solid var(--line);padding:8px 10px;text-align:left;vertical-align:top}
+  th{background:#0f1730;color:var(--cy)}
+  .pill{display:inline-block;border-radius:99px;padding:1px 10px;font-size:.78rem;font-weight:700;border:1px solid var(--line)}
+  .tag-s{color:var(--gr)} .tag-t{color:var(--am)} .tag-x{color:var(--rs)}
+  svg{max-width:100%;height:auto;background:#0a0f1d;border:1px solid var(--line);border-radius:12px;margin:10px 0}
+  ol,ul{padding-left:22px} li{margin:4px 0}
+  details{background:var(--card);border:1px solid var(--line);border-radius:12px;margin:10px 0;padding:10px 16px}
+  summary{cursor:pointer;font-weight:700}
+  nav a{color:var(--cy);text-decoration:none;margin-right:14px;font-size:.9rem}
+  .step{display:flex;gap:12px;margin:10px 0}.step b.n{flex:none;width:28px;height:28px;border-radius:50%;background:var(--cy);color:#001018;display:flex;align-items:center;justify-content:center}
+</style>
+</head>
+<body>
+<div class="wrap">
+
+<h1>Peer-to-Peer in IRAYA 3D</h1>
+<p class="sub">How the online WWE match connects two browsers, what STUN/TURN/ICE are, what <code>NEXT_PUBLIC_ICE_SERVERS</code> does, and what we fixed. Written to be explained out loud in an interview.</p>
+<nav><a href="#tldr">TL;DR</a><a href="#basics">Basics</a><a href="#nat">NAT</a><a href="#ice">STUN / TURN / ICE</a><a href="#flow">Our flow</a><a href="#env">The env variable</a><a href="#fixes">What we fixed</a><a href="#game">Game netcode</a><a href="#qa">Interview Q&amp;A</a></nav>
+
+<h2 id="tldr">1. The 30-second version</h2>
+<div class="card tldr">
+<ul>
+<li><b>Peer-to-peer (P2P)</b>: the two players' browsers talk <i>directly</i> to each other over <b>WebRTC</b>. Our server never carries the fight data.</li>
+<li>To find each other, they first meet through a tiny <b>signalling broker</b> (PeerJS's public server). It only passes "here's how to reach me" notes, then steps out.</li>
+<li>Most home and phone networks sit behind <b>NAT</b> (they don't have a public address), so a direct link often can't be made on its own. <b>STUN</b> helps a browser discover its public address. <b>TURN</b> is the fallback: a relay server that forwards the traffic when a direct link is impossible.</li>
+<li>The list of STUN/TURN servers is called <b>ICE servers</b>. In our app it comes from <code>buildIceServers()</code> in <code>src/lib/netplay.ts</code>, and the env variable <code>NEXT_PUBLIC_ICE_SERVERS</code> overrides it with a JSON array.</li>
+<li>It failed on Vercel because the TURN servers we had in the code were dead (and the fix commit wasn't deployed). Working TURN credentials plus a redeploy fixed it.</li>
+</ul>
+</div>
+
+<h2 id="basics">2. The building blocks</h2>
+
+<h3>WebRTC</h3>
+<p>A browser feature for real-time peer connections (video calls, games, file sharing). We use its <b>RTCDataChannel</b>: a low-latency message pipe between two browsers. It's encrypted (DTLS) by default and can run unreliable/unordered like UDP, or reliable like TCP.</p>
+
+<h3>Signalling (the "introduction")</h3>
+<p>WebRTC does <i>not</i> say how two peers first find each other. Someone has to carry two things between them before the direct link exists:</p>
+<ul>
+<li><b>SDP offer/answer</b>: a description of what each side supports (codecs, data channels, encryption keys' fingerprints).</li>
+<li><b>ICE candidates</b>: possible network addresses where each side might be reachable.</li>
+</ul>
+<p>That carrier is the <b>signalling server</b>. It is not part of WebRTC; you build or rent one. We rent <b>PeerJS's free public broker</b> (<code>0.peerjs.com</code>) over a WebSocket. That's exactly the traffic in your DevTools screenshot: <code>OPEN</code>, <code>HEARTBEAT</code>, <code>OFFER/ANSWER</code>, <code>CANDIDATE</code> messages, each with a <code>dst</code> (destination peer id).</p>
+
+<h3>PeerJS</h3>
+<p>A small library wrapping WebRTC + that broker. It gives us <code>new Peer(id)</code>, <code>peer.connect(otherId)</code>, and <code>conn.send / conn.on('data')</code>, so we don't write SDP handling ourselves.</p>
+
+<h3>Why not just use a WebSocket game server?</h3>
+<table>
+<tr><th></th><th>P2P (what we do)</th><th>Server relay</th></tr>
+<tr><td>Latency</td><td>Lowest (direct path)</td><td>Extra hop to server</td></tr>
+<tr><td>Cost</td><td>No game server to run</td><td>Server bandwidth + uptime</td></tr>
+<tr><td>Vercel fit</td><td>Fine: Vercel only serves the page</td><td>Serverless functions can't hold long connections</td></tr>
+<tr><td>Weakness</td><td>NAT traversal can fail; peers see each other's IPs</td><td>Easier to guarantee connectivity</td></tr>
+</table>
+
+<h2 id="nat">3. The real problem: NAT</h2>
+<p>Your laptop's address (like <code>192.168.1.5</code>) is <b>private</b>. Your router has the one <b>public</b> IP and rewrites traffic: that's <b>NAT</b> (Network Address Translation). Two people on different home networks can't just dial each other's private address.</p>
+<p>Routers differ in how strict they are:</p>
+<table>
+<tr><th>NAT type</th><th>Direct P2P?</th></tr>
+<tr><td>Same Wi-Fi / same machine (two tabs)</td><td class="tag-s">Works with no help (this is why local worked)</td></tr>
+<tr><td>Cone NAT (most home routers)</td><td class="tag-s">Works after STUN "hole punching"</td></tr>
+<tr><td>Symmetric NAT (many mobile carriers, offices, campuses)</td><td class="tag-x">Direct fails: needs TURN</td></tr>
+</table>
+<p><b>This explains your bug:</b> locally both peers were on the same machine so the "host" candidates just worked. On the deployed site, two different networks needed STUN/TURN, and our TURN list was dead.</p>
+
+<h2 id="ice">4. STUN, TURN and ICE (the part interviewers love)</h2>
+
+<h3>ICE — Interactive Connectivity Establishment</h3>
+<p>The algorithm WebRTC uses to find a working path. Each side gathers <b>candidates</b> (possible addresses), they swap them through signalling, and ICE tests pairs until one works, preferring the cheapest/fastest. Candidate types:</p>
+<table>
+<tr><th>Type</th><th>Meaning</th><th>Comes from</th></tr>
+<tr><td><b>host</b></td><td>Your own local address</td><td>The machine itself</td></tr>
+<tr><td><b>srflx</b> (server-reflexive)</td><td>Your public address as seen from the internet</td><td>A <b>STUN</b> server</td></tr>
+<tr><td><b>relay</b></td><td>An address on a relay server that forwards for you</td><td>A <b>TURN</b> server</td></tr>
+</table>
+
+<h3>STUN — Session Traversal Utilities for NAT</h3>
+<p>A tiny, cheap server that answers one question: <i>"what IP:port do you see me coming from?"</i> The browser then shares that public address with the peer, and both try to punch through their NATs. STUN carries <b>no game data</b>, so it's free to run (Google hosts public ones: <code>stun:stun.l.google.com:19302</code>). If both NATs are friendly, this is enough.</p>
+
+<h3>TURN — Traversal Using Relays around NAT</h3>
+<p>When direct fails (symmetric NAT, strict firewalls), a TURN server becomes the <b>middleman</b>: both peers connect <i>out</i> to it, and it forwards packets between them. Traffic is still end-to-end encrypted (it can't read it), but it <b>does</b> carry all the bandwidth, so:</p>
+<ul>
+<li>It costs real money to run, so there are no truly free unlimited public ones, and it needs <b>credentials</b> (username + password/credential).</li>
+<li>It's the "last resort": ICE only picks a <code>relay</code> candidate if nothing direct works.</li>
+<li>It can run over UDP, or over TCP/TLS on port 443 (<code>turns:</code>) so it passes through strict corporate firewalls.</li>
+</ul>
+
+<svg viewBox="0 0 760 250" role="img" aria-label="STUN vs TURN paths">
+  <style>text{fill:#e6ebf7;font:13px system-ui}.m{fill:#93a0c0;font-size:11px}</style>
+  <rect x="20" y="30" width="130" height="50" rx="10" fill="#0f1730" stroke="#22d3ee"/><text x="48" y="60">Player A</text>
+  <rect x="610" y="30" width="130" height="50" rx="10" fill="#0f1730" stroke="#fb7185"/><text x="638" y="60">Player B</text>
+  <path d="M150 55 H610" stroke="#34d399" stroke-width="3" stroke-dasharray="6 4"/><text x="270" y="46" fill="#34d399">① Direct path (works with host / STUN srflx)</text>
+  <rect x="310" y="105" width="140" height="38" rx="10" fill="#0f1730" stroke="#fbbf24"/><text x="338" y="129">STUN server</text>
+  <text class="m" x="250" y="160">"what's my public IP?" (A and B each ask once)</text>
+  <rect x="310" y="185" width="140" height="44" rx="10" fill="#0f1730" stroke="#a78bfa"/><text x="342" y="212">TURN relay</text>
+  <path d="M85 80 L330 190" stroke="#a78bfa" stroke-width="3"/><path d="M675 80 L430 190" stroke="#a78bfa" stroke-width="3"/>
+  <text x="90" y="170" fill="#a78bfa">② Relay path (only if ① impossible)</text>
+</svg>
+
+<h3>"ICE servers" and <code>iceServers</code></h3>
+<p>"ICE servers" is simply the list of STUN and TURN servers you hand to the browser:</p>
+<pre>new RTCPeerConnection({
+  iceServers: [
+    { urls: 'stun:stun.l.google.com:19302' },                 // STUN: no credentials
+    { urls: 'turn:turn.example.com:443?transport=tcp',        // TURN: needs login
+      username: 'USER', credential: 'PASS' }
+  ]
+})</pre>
+<p>PeerJS passes this through its <code>config: { iceServers }</code> option. If you don't give any, PeerJS uses a default STUN-only list: fine on same Wi-Fi, but it fails for strict NATs. That was our original state.</p>
+
+<h2 id="flow">5. Exactly how our connection happens, step by step</h2>
+<p>Code: <code>src/lib/netplay.ts</code> (class <code>NetSession</code>), used by <code>WWECombatCanvas.tsx</code>.</p>
+
+<svg viewBox="0 0 760 330" role="img" aria-label="Connection sequence">
+  <style>text{fill:#e6ebf7;font:12.5px system-ui}.m{fill:#93a0c0;font-size:11px}</style>
+  <text x="40" y="22">Host browser</text><text x="320" y="22">PeerJS broker</text><text x="600" y="22">Guest browser</text>
+  <line x1="80" y1="30" x2="80" y2="320" stroke="#243051"/><line x1="370" y1="30" x2="370" y2="320" stroke="#243051"/><line x1="660" y1="30" x2="660" y2="320" stroke="#243051"/>
+  <path d="M80 55 H370" stroke="#22d3ee" marker-end="url(#a)"/><text x="100" y="50">1 register id  iraya3d-ABCDE</text>
+  <text class="m" x="100" y="75">user shares code ABCDE or /?join=ABCDE  (out of band)</text>
+  <path d="M660 100 H370" stroke="#fb7185"/><text x="400" y="95">2 guest connects to iraya3d-ABCDE</text>
+  <path d="M370 130 H660" stroke="#34d399"/><path d="M370 130 H80" stroke="#34d399"/><text x="410" y="150">3 OFFER / ANSWER (SDP) relayed</text>
+  <path d="M80 185 H370" stroke="#fbbf24"/><path d="M660 205 H370" stroke="#fbbf24"/><text x="395" y="180">4 CANDIDATE messages both ways</text>
+  <text class="m" x="395" y="198">(host, srflx via STUN, relay via TURN)</text>
+  <path d="M80 250 H660" stroke="#a78bfa" stroke-width="4"/><text x="250" y="243">5 ICE picks best working path → DataChannel opens</text>
+  <text class="m" x="230" y="275">From here on, the broker is no longer in the loop. Game data flows A ⇄ B.</text>
+</svg>
+
+<div class="step"><b class="n">1</b><div><b>Host creates a room.</b> <code>NetSession.host()</code> makes a random 5-char code (alphabet without 0/O/1/I so it's readable aloud) and registers a PeerJS id <code>iraya3d-CODE</code> with the broker.</div></div>
+<div class="step"><b class="n">2</b><div><b>Share.</b> The code, or the link <code>https://…/?join=CODE</code> (built by <code>buildInviteLink</code>; <code>page.tsx</code> reads <code>?join=</code> and auto-joins).</div></div>
+<div class="step"><b class="n">3</b><div><b>Guest joins.</b> <code>NetSession.join(code)</code> creates its own anonymous Peer and calls <code>peer.connect('iraya3d-CODE')</code>.</div></div>
+<div class="step"><b class="n">4</b><div><b>Signalling.</b> The broker forwards the OFFER, ANSWER and every CANDIDATE (your screenshot).</div></div>
+<div class="step"><b class="n">5</b><div><b>ICE.</b> Both browsers test candidate pairs using the <code>iceServers</code> list. When one works the data channel <code>open</code> event fires; we set state <code>connected</code> and the WWE engine starts (<code>startOnline</code>).</div></div>
+<div class="step"><b class="n">6</b><div><b>Messages.</b> JSON objects via <code>session.send()</code> / <code>onMessage</code> (see section 8).</div></div>
+
+<h2 id="env">6. <code>NEXT_PUBLIC_ICE_SERVERS</code> — what it is and what it contains</h2>
+<p>An <b>environment variable</b> holding a <b>JSON array of ICE server objects</b>, e.g.:</p>
+<pre>NEXT_PUBLIC_ICE_SERVERS=[
+  {"urls":"stun:stun.l.google.com:19302"},
+  {"urls":["turn:YOUR_TURN_HOST:80","turn:YOUR_TURN_HOST:443?transport=tcp","turns:YOUR_TURN_HOST:443?transport=tcp"],
+   "username":"YOUR_USERNAME","credential":"YOUR_CREDENTIAL"}
+]</pre>
+<table>
+<tr><th>Field</th><th>Meaning</th></tr>
+<tr><td><code>urls</code></td><td>One or many server URLs. <code>stun:</code> = STUN. <code>turn:</code> = TURN (UDP or TCP). <code>turns:</code> = TURN over TLS (looks like HTTPS, gets through strict firewalls).</td></tr>
+<tr><td><code>username</code> / <code>credential</code></td><td>Login for the TURN server. STUN doesn't need them.</td></tr>
+</table>
+<p>How the code uses it (<code>buildIceServers()</code>):</p>
+<ol>
+<li>Start from <code>DEFAULT_ICE_SERVERS</code> (public STUN + the old shared TURN).</li>
+<li>If <code>NEXT_PUBLIC_ICE_SERVERS</code> is set and parses to a non-empty array, <b>return it instead</b> (it replaces the defaults entirely). If JSON is invalid it silently falls back to the defaults.</li>
+<li>Else if <code>NEXT_PUBLIC_TURN_URL</code> (+ <code>_USERNAME</code>, <code>_CREDENTIAL</code>) is set, that single TURN is put at the front of the defaults.</li>
+<li>The result goes into <code>buildPeerOptions().config.iceServers</code> → PeerJS → <code>RTCPeerConnection</code>.</li>
+</ol>
+
+<div class="card warn">
+<b>Two things worth knowing (great interview points):</b>
+<ul>
+<li><b>The <code>NEXT_PUBLIC_</code> prefix</b> means Next.js <i>inlines the value into the browser JavaScript at build time</i>. That's why a <b>redeploy</b> is required after changing it, and why <b>anyone can read these TURN credentials</b> from the page source. They are not secret. Use a provider that issues limited or revocable credentials (or short-lived ones minted by a server endpoint) and set usage caps.</li>
+<li>Credentials are needed because TURN burns real bandwidth; unauthenticated public TURN would be abused.</li>
+</ul>
+</div>
+<p class="sub">Note: I can't see your Vercel dashboard, so I'm describing the variable's format and how the code reads it; the exact provider and values you set are yours.</p>
+
+<h2 id="fixes">7. What we fixed, in order</h2>
+
+<table>
+<tr><th>#</th><th>Symptom</th><th>Root cause</th><th>Fix</th></tr>
+<tr><td>1</td><td>Local worked, deployed failed</td><td>Original <code>new Peer(id)</code> used PeerJS's default config: STUN only, no TURN. Two tabs on one machine don't need NAT help; two real networks often do.</td><td>Pass explicit <code>iceServers</code> (multiple STUN + TURN) via <code>buildPeerOptions()</code>.</td></tr>
+<tr><td>2</td><td>Added "Fixed Peer to peer connection" commit, still broken on the live site</td><td><b>(a)</b> The commit existed only locally (<code>main</code> was 1 ahead of <code>origin/main</code>): the deployed site returned <b>404 for <code>/api/netplay</code></b>. <b>(b)</b> I tested the shared <code>openrelayproject</code> TURN from the live page: <b>0 relay candidates</b>, so it's effectively dead.</td><td>Push/deploy, and replace dead TURN with real credentials.</td></tr>
+<tr><td>3</td><td>HTTP relay fallback (<code>/api/netplay</code>) in the code</td><td>It stores rooms in a JS <code>Map</code> in server memory. On Vercel each request can hit a different serverless instance (and instances are frozen/destroyed), so the host's messages and the guest's polls usually never meet. It also adds polling latency, which is bad for a fighting game.</td><td>Don't rely on it on Vercel; real TURN is the correct fallback. (To keep an HTTP fallback you'd need shared storage like Redis/KV.)</td></tr>
+<tr><td>4</td><td><b>Now working</b></td><td>Working TURN credentials in env + redeploy (variable is inlined at build time).</td><td>✔ Connection opens across networks.</td></tr>
+</table>
+
+<div class="card ok"><b>How I verified step 2:</b> from the live page I created an <code>RTCPeerConnection</code> with <code>iceTransportPolicy: 'relay'</code> (forces TURN only) and counted gathered candidates. Zero relay candidates = the TURN server isn't working. This is a standard, quick way to test any TURN config.</div>
+
+<h3>The "promote to relay" logic in <code>netplay.ts</code></h3>
+<ul>
+<li>Guest waits 6 s; if still <code>connecting</code> it tries the HTTP relay. Hard timeout at 15 s shows an error.</li>
+<li><code>iceStateChanged</code> = <code>failed</code>/<code>disconnected</code> on the guest also triggers the promotion.</li>
+<li>Host announces the room to <code>/api/netplay</code> and polls in standby. Fine on a single long-lived Node server, unreliable on serverless.</li>
+</ul>
+
+<h2 id="game">8. How the game uses the connection (netcode)</h2>
+<p>Model: <b>host-authoritative</b>. The host runs the real simulation (health, hits, AI-free P2); the guest is a thin client.</p>
+<table>
+<tr><th>Direction</th><th>Message</th><th>Purpose</th></tr>
+<tr><td>Guest → Host</td><td><code>in</code> {x,z,g}</td><td>Movement vector + guard state (on change + every 100 ms heartbeat)</td></tr>
+<tr><td>Guest → Host</td><td><code>atk</code> {k}</td><td>Request punch/kick/finisher</td></tr>
+<tr><td>Guest → Host</td><td><code>rematch</code></td><td>Ask host to restart</td></tr>
+<tr><td>Host → Guest</td><td><code>st</code> (20 Hz)</td><td>Snapshot: positions, health, energy, guard, phase, countdown</td></tr>
+<tr><td>Host → Guest</td><td><code>clip</code>, <code>fx</code></td><td>Play animation / hit effect + sound at the right moment</td></tr>
+<tr><td>Host → Guest</td><td><code>reset</code>, <code>over</code></td><td>New round / winner</td></tr>
+</table>
+<ul>
+<li>The guest <b>interpolates</b> toward the host's snapshot positions so movement looks smooth despite 20 Hz updates.</li>
+<li>The guest never calculates damage, so it can't cheat by editing its health.</li>
+<li>Known limits: guest feels round-trip latency (no client-side prediction yet); host trusts guest input vectors (should clamp speed server-side).</li>
+</ul>
+
+<h2 id="qa">9. Interview Q&amp;A</h2>
+
+<details><summary>What is WebRTC and when would you use it?</summary>
+<p>A browser API for direct, encrypted, low-latency peer connections: video/voice calls, real-time games, file transfer. Use it when latency matters and you want to avoid routing data through your servers.</p></details>
+
+<details><summary>Does WebRTC need a server?</summary>
+<p>Yes, two kinds. A <b>signalling server</b> to exchange SDP and ICE candidates before connecting (we use PeerJS's broker), and STUN/TURN servers to deal with NAT. After the link is up, data goes peer-to-peer (unless TURN is relaying).</p></details>
+
+<details><summary>STUN vs TURN?</summary>
+<p>STUN only tells a client its public address so peers can hole-punch a direct path: cheap, no data passes through. TURN relays the actual traffic when direct is impossible (symmetric NAT, firewalls): expensive, needs credentials, last resort. ICE prefers direct and falls back to relay.</p></details>
+
+<details><summary>Why did it work locally but not on Vercel?</summary>
+<p>Locally both peers shared a network, so host candidates connected directly. Across real networks NAT blocks direct links; we had only dead TURN servers, so ICE had no working relay. Also the fix commit wasn't deployed. Vercel itself wasn't the problem: it only serves static files and API routes.</p></details>
+
+<details><summary>Can Vercel host WebRTC?</summary>
+<p>The page, yes. Vercel can't host the long-lived pieces (a TURN server or persistent WebSocket signalling), so those are external services: a TURN provider and PeerJS's broker.</p></details>
+
+<details><summary>Why was the in-memory relay a bad idea on Vercel?</summary>
+<p>Serverless functions are stateless and may run on many instances; a global <code>Map</code> isn't shared between them or guaranteed to persist. State must live in an external store (Redis/KV), and HTTP polling would still be too laggy for real-time combat.</p></details>
+
+<details><summary>Why is <code>NEXT_PUBLIC_ICE_SERVERS</code> exposed publicly and is that OK?</summary>
+<p>Anything prefixed <code>NEXT_PUBLIC_</code> is bundled into client code. For TURN that's unavoidable because the browser needs the credentials. Mitigate with provider usage caps, revocable credentials, or short-lived credentials generated by a server route.</p></details>
+
+<details><summary>How do you test that TURN works?</summary>
+<p>Create an <code>RTCPeerConnection</code> with <code>iceTransportPolicy: 'relay'</code>, gather candidates, and check that <code>relay</code> candidates appear (or use the Trickle ICE test page). Zero candidates or <code>onicecandidateerror</code> means bad URL/credentials.</p></details>
+
+<details><summary>How do you keep two players in sync?</summary>
+<p>Host-authoritative simulation; guest sends inputs, host sends 20 Hz snapshots plus event messages; guest interpolates. Improvements: client-side prediction with reconciliation, input sequence numbers, and server-side input validation.</p></details>
+
+<details><summary>Security / privacy trade-offs of P2P?</summary>
+<p>Peers can learn each other's IP addresses; TURN hides them. Data is DTLS-encrypted. The host is trusted for game state, and the host's input validation is the anti-cheat boundary.</p></details>
+
+<h2>10. Glossary</h2>
+<table>
+<tr><td><b>NAT</b></td><td>Router feature mapping private addresses to one public IP.</td></tr>
+<tr><td><b>SDP</b></td><td>Text blob describing a peer's connection capabilities.</td></tr>
+<tr><td><b>ICE candidate</b></td><td>One possible address/route to reach a peer.</td></tr>
+<tr><td><b>Hole punching</b></td><td>Both peers send to each other's public address at once so NATs allow the traffic.</td></tr>
+<tr><td><b>DataChannel</b></td><td>WebRTC's message pipe between peers (what we send game JSON over).</td></tr>
+<tr><td><b>Signalling</b></td><td>Out-of-band exchange of SDP/candidates to set up the connection.</td></tr>
+<tr><td><b>Host-authoritative</b></td><td>One peer owns the true game state; the other mirrors it.</td></tr>
+</table>
+
+</div>
+</body>
+</html>
