@@ -15,6 +15,7 @@ export interface WorldNPC {
   actionGameId?: GameId;
   actionLandmarkId?: string;
   group: THREE.Group;
+  nameplate?: THREE.Mesh;
 }
 
 export type CitizenRole =
@@ -464,6 +465,7 @@ export class NPCManager {
         actionGameId: cfg.actionGameId,
         actionLandmarkId: cfg.actionLandmarkId,
         group,
+        nameplate,
       });
     });
   }
@@ -717,9 +719,14 @@ export class NPCManager {
     }
 
     const now = Date.now() * 0.001;
+    const maxAnimDistSq = 65 * 65;
 
     // 3. Step each citizen
     for (const c of this.citizens) {
+      const pDx = c.position.x - playerPos.x;
+      const pDz = c.position.z - playerPos.z;
+      const nearPlayer = pDx * pDx + pDz * pDz <= maxAnimDistSq;
+
       if (c.state === 'ejected') {
         c.stateTimer -= delta;
         if (c.ejectVel) {
@@ -740,19 +747,21 @@ export class NPCManager {
 
       if (c.state === 'working') {
         c.stateTimer -= delta;
-        c.avatar.update(delta, false, false, false);
+        if (nearPlayer) {
+          c.avatar.update(delta, false, false, false);
 
-        // Custom work animation overlays
-        if (c.role === 'worker-sweeper') {
-          const sweep = Math.sin(now * 5.0 + c.phaseOffset) * 0.55;
-          c.avatar.rightArmGroup.rotation.x = -0.75 + sweep * 0.45;
-          c.avatar.rightArmGroup.rotation.z = -0.15 + sweep * 0.25;
-          c.avatar.leftArmGroup.rotation.x = -0.6;
-          c.avatar.torsoGroup.rotation.y = sweep * 0.22;
-        } else if (c.role === 'worker-tech') {
-          c.avatar.leftArmGroup.rotation.x = -0.95;
-          c.avatar.leftForearm.rotation.x = -0.65;
-          c.avatar.headGroup.rotation.x = 0.28 + Math.sin(now * 2.5 + c.phaseOffset) * 0.06;
+          // Custom work animation overlays
+          if (c.role === 'worker-sweeper') {
+            const sweep = Math.sin(now * 5.0 + c.phaseOffset) * 0.55;
+            c.avatar.rightArmGroup.rotation.x = -0.75 + sweep * 0.45;
+            c.avatar.rightArmGroup.rotation.z = -0.15 + sweep * 0.25;
+            c.avatar.leftArmGroup.rotation.x = -0.6;
+            c.avatar.torsoGroup.rotation.y = sweep * 0.22;
+          } else if (c.role === 'worker-tech') {
+            c.avatar.leftArmGroup.rotation.x = -0.95;
+            c.avatar.leftForearm.rotation.x = -0.65;
+            c.avatar.headGroup.rotation.x = 0.28 + Math.sin(now * 2.5 + c.phaseOffset) * 0.06;
+          }
         }
 
         if (c.stateTimer <= 0) {
@@ -853,29 +862,28 @@ export class NPCManager {
   public update(delta: number, playerPos: THREE.Vector3, cameraPos: THREE.Vector3, isDriving: boolean = false) {
     let closestNpc: WorldNPC | null = null;
     let minDistance = 5.5;
+    const nowBreath = Date.now() * 0.003;
 
     for (const npc of this.npcs) {
-      const nameplate = npc.group.children.find(
-        (c) => c instanceof THREE.Mesh && c.geometry instanceof THREE.PlaneGeometry
-      );
-      if (nameplate) {
-        nameplate.lookAt(cameraPos);
-      }
-
       const dist = playerPos.distanceTo(npc.position);
-      if (dist < minDistance) {
-        minDistance = dist;
-        closestNpc = npc;
+      if (dist < 75) {
+        if (npc.nameplate) {
+          npc.nameplate.lookAt(cameraPos);
+        }
+        if (dist < minDistance) {
+          minDistance = dist;
+          closestNpc = npc;
 
-        const dx = playerPos.x - npc.position.x;
-        const dz = playerPos.z - npc.position.z;
-        const targetAngle = Math.atan2(dx, dz) - npc.rotationY;
-        npc.avatar.headGroup.rotation.y = THREE.MathUtils.clamp(targetAngle, -Math.PI / 4, Math.PI / 4);
-      } else {
-        npc.avatar.headGroup.rotation.y = THREE.MathUtils.lerp(npc.avatar.headGroup.rotation.y, 0, delta * 4);
+          const dx = playerPos.x - npc.position.x;
+          const dz = playerPos.z - npc.position.z;
+          const targetAngle = Math.atan2(dx, dz) - npc.rotationY;
+          npc.avatar.headGroup.rotation.y = THREE.MathUtils.clamp(targetAngle, -Math.PI / 4, Math.PI / 4);
+        } else {
+          npc.avatar.headGroup.rotation.y = THREE.MathUtils.lerp(npc.avatar.headGroup.rotation.y, 0, delta * 4);
+        }
+
+        npc.avatar.torsoGroup.position.y = 0.85 + Math.sin(nowBreath + npc.position.x) * 0.015;
       }
-
-      npc.avatar.torsoGroup.position.y = 0.85 + Math.sin(Date.now() * 0.003 + npc.position.x) * 0.015;
     }
 
     if (closestNpc !== this.currentNearbyNpc) {

@@ -119,13 +119,26 @@ export class ChunkManager {
    * Refreshes all active chunks if assets finish loading
    */
   public refreshChunksWithAssets() {
-    for (const [key, chunk] of this.activeChunks.entries()) {
+    const entries = [...this.activeChunks.entries()];
+    const curCx = this.lastCx ?? 0;
+    const curCz = this.lastCz ?? 0;
+    for (const [key, chunk] of entries) {
       this.collisionSystem.unregisterChunkColliders(key);
       this.scene.remove(chunk.group);
-      const newChunk = this.createChunk(chunk.cx, chunk.cz);
-      this.scene.add(newChunk.group);
-      this.activeChunks.set(key, newChunk);
+      disposeOwned(chunk.group);
+      this.activeChunks.delete(key);
+
+      const nearPlayer = Math.abs(chunk.cx - curCx) <= 1 && Math.abs(chunk.cz - curCz) <= 1;
+      if (nearPlayer) {
+        const newChunk = this.createChunk(chunk.cx, chunk.cz);
+        this.scene.add(newChunk.group);
+        this.activeChunks.set(key, newChunk);
+      } else if (!this.queuedSet.has(key)) {
+        this.queuedSet.add(key);
+        this.chunkQueue.push({ cx: chunk.cx, cz: chunk.cz });
+      }
     }
+    this.version++;
   }
 
   /**

@@ -178,10 +178,24 @@ export class LoungeWorld {
   private _right = new THREE.Vector3();
   private _moveDir = new THREE.Vector3();
   private _camTarget = new THREE.Vector3();
+  private _seatTarget = new THREE.Vector3();
+  private _spectateDesiredPos = new THREE.Vector3();
+  private _spectateLookTarget = new THREE.Vector3();
+  private _bgColor = new THREE.Color(0x38bdf8);
+  private stationBillboards: THREE.Object3D[] = [];
+  private dayNightAccum = 0;
+  private lastReportedTimeMin = -1;
+  private lastReportedNight: boolean | null = null;
+  private lastReportedMissionSec = -1;
+  public qualityMode: 'auto' | 'smooth' | 'high' = 'auto';
+  private perfAccum = 0;
+  private perfFrames = 0;
+  private autoPerfTier = 0; // 0 = balanced, 1 = low-res, 2 = shadows-off
 
   constructor() {
     this.scene = new THREE.Scene();
-    this.camera = new THREE.PerspectiveCamera(65, 1, 0.1, 700);
+    this.scene.background = this._bgColor;
+    this.camera = new THREE.PerspectiveCamera(65, 1, 0.1, 420);
     this.clock = new THREE.Clock();
     this.initStationDefinitions();
   }
@@ -318,14 +332,15 @@ export class LoungeWorld {
     const height = container.clientHeight;
 
     this.renderer = new THREE.WebGLRenderer({
-      antialias: true,
+      antialias: window.innerWidth >= 768,
       powerPreference: 'high-performance',
-      alpha: true,
+      alpha: false,
     });
     this.renderer.setSize(width, height);
-    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+    const maxDpr = window.innerWidth < 900 ? 1.0 : 1.25;
+    this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
     this.renderer.shadowMap.enabled = true;
-    this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
 
@@ -560,9 +575,37 @@ export class LoungeWorld {
     this.applyDayNightLighting();
   }
 
+  public setQualityMode(mode: 'auto' | 'smooth' | 'high') {
+    this.qualityMode = mode;
+    if (!this.renderer) return;
+    if (mode === 'high') {
+      this.autoPerfTier = 0;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.5));
+      this.renderer.shadowMap.enabled = true;
+      this.sunLight.castShadow = true;
+      this.chunkManager.activeRadius = 2;
+    } else if (mode === 'smooth') {
+      this.autoPerfTier = 2;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
+      this.renderer.shadowMap.enabled = false;
+      this.sunLight.castShadow = false;
+      this.chunkManager.activeRadius = 1;
+    } else {
+      this.autoPerfTier = 0;
+      const maxDpr = window.innerWidth < 900 ? 1.0 : 1.25;
+      this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
+      this.renderer.shadowMap.enabled = true;
+      this.sunLight.castShadow = true;
+      this.chunkManager.activeRadius = 2;
+    }
+  }
+
   private updateDayNightCycle(delta: number) {
     // Naturally advance time slowly (1 real second = ~1.6 in-game minutes, ~15 mins for full day)
     this.timeOfDay = (this.timeOfDay + delta * (24 / 900)) % 24;
+    this.dayNightAccum += delta;
+    if (this.dayNightAccum < 0.25) return;
+    this.dayNightAccum = 0;
     this.applyDayNightLighting();
   }
 
@@ -586,7 +629,7 @@ export class LoungeWorld {
     const isSunrise = this.timeOfDay >= 5.2 && this.timeOfDay <= 6.8;
 
     if (isNight) {
-      this.scene.background = new THREE.Color(0x1e293b);
+      this._bgColor.setHex(0x1e293b);
       if (this.scene.fog) {
         this.scene.fog.color.set(0x1e293b);
         const f = this.scene.fog as THREE.Fog;
@@ -607,7 +650,7 @@ export class LoungeWorld {
       if (this.playerCar.leftHeadlightSpot) this.playerCar.leftHeadlightSpot.intensity = 16;
       if (this.playerCar.rightHeadlightSpot) this.playerCar.rightHeadlightSpot.intensity = 16;
     } else if (isSunset || isSunrise) {
-      this.scene.background = new THREE.Color(0xf97316);
+      this._bgColor.setHex(0xf97316);
       if (this.scene.fog) {
         this.scene.fog.color.set(0xc2410c);
         const f = this.scene.fog as THREE.Fog;
@@ -625,7 +668,7 @@ export class LoungeWorld {
       this.sunLight.intensity = 1.6;
       this.starField.visible = false;
     } else {
-      this.scene.background = new THREE.Color(0x38bdf8);
+      this._bgColor.setHex(0x38bdf8);
       if (this.scene.fog) {
         this.scene.fog.color.set(0x7dd3fc);
         const f = this.scene.fog as THREE.Fog;
@@ -647,7 +690,10 @@ export class LoungeWorld {
       if (this.playerCar.rightHeadlightSpot) this.playerCar.rightHeadlightSpot.intensity = 0.5;
     }
 
-    if (this.onTimeChange) {
+    const timeMin = Math.floor(this.timeOfDay * 60);
+    if (this.onTimeChange && (timeMin !== this.lastReportedTimeMin || isNight !== this.lastReportedNight)) {
+      this.lastReportedTimeMin = timeMin;
+      this.lastReportedNight = isNight;
       this.onTimeChange(this.timeOfDay, isNight);
     }
   }
@@ -1274,6 +1320,7 @@ export class LoungeWorld {
       }
       billboard.name = 'billboard';
       group.add(billboard);
+      this.stationBillboards.push(billboard);
 
       this.scene.add(group);
       this.stationObjects.push(group);
@@ -2430,7 +2477,29 @@ export class LoungeWorld {
 
   private animate = () => {
     this.animFrameId = requestAnimationFrame(this.animate);
-    const delta = Math.min(this.clock.getDelta(), 0.05);
+    const rawDelta = this.clock.getDelta();
+    const delta = Math.min(rawDelta, 0.05);
+
+    // Auto-adaptive performance scaler when running in 'auto' quality mode
+    if (this.qualityMode === 'auto' && this.renderer) {
+      this.perfAccum += rawDelta;
+      this.perfFrames++;
+      if (this.perfAccum >= 2.0) {
+        const avgFps = this.perfFrames / this.perfAccum;
+        this.perfAccum = 0;
+        this.perfFrames = 0;
+        if (avgFps < 28 && this.autoPerfTier < 2) {
+          this.autoPerfTier++;
+          if (this.autoPerfTier === 1) {
+            this.renderer.setPixelRatio(1.0);
+            this.chunkManager.activeRadius = 1;
+          } else if (this.autoPerfTier === 2) {
+            this.renderer.shadowMap.enabled = false;
+            this.sunLight.castShadow = false;
+          }
+        }
+      }
+    }
 
     // 1. Step Rapier 3D Physics engine
     PhysicsWorld.getInstance().step(delta);
@@ -2456,9 +2525,11 @@ export class LoungeWorld {
       const p = Math.min(1, this.hijackAnim.t / this.hijackAnim.duration);
       const carPos = this.hijackAnim.targetEntry.car.group.position;
       const carYaw = this.hijackAnim.targetEntry.car.group.rotation.y;
-      const seatTarget = new THREE.Vector3(-0.3, 0.3, 0)
+      this._seatTarget
+        .set(-0.3, 0.3, 0)
         .applyAxisAngle(THREE.Object3D.DEFAULT_UP, carYaw)
         .add(carPos);
+      const seatTarget = this._seatTarget;
 
       this.avatar.group.position.lerpVectors(this.hijackAnim.startPos, seatTarget, p);
       this.avatar.group.position.y += Math.sin(p * Math.PI) * 0.65;
@@ -2506,16 +2577,18 @@ export class LoungeWorld {
     if (spectateTarget) {
       const dist = spectateTarget.isCar ? 9.5 : 5.2;
       const h = spectateTarget.isCar ? 4.0 : 2.3;
-      const desiredPos = new THREE.Vector3(
+      this._spectateDesiredPos.set(
         spectateTarget.position.x - Math.sin(spectateTarget.yaw) * dist,
         h,
         spectateTarget.position.z - Math.cos(spectateTarget.yaw) * dist
       );
-      this.camera.position.lerp(desiredPos, 1 - Math.exp(-8 * delta));
-      this._camTarget.lerp(
-        new THREE.Vector3(spectateTarget.position.x, spectateTarget.isCar ? 1.3 : 1.5, spectateTarget.position.z),
-        1 - Math.exp(-10 * delta)
+      this.camera.position.lerp(this._spectateDesiredPos, 1 - Math.exp(-8 * delta));
+      this._spectateLookTarget.set(
+        spectateTarget.position.x,
+        spectateTarget.isCar ? 1.3 : 1.5,
+        spectateTarget.position.z
       );
+      this._camTarget.lerp(this._spectateLookTarget, 1 - Math.exp(-10 * delta));
       this.camera.lookAt(this._camTarget);
     }
 
@@ -2536,10 +2609,9 @@ export class LoungeWorld {
       }
     }
 
-    this.stationObjects.forEach((stObj) => {
-      const bb = stObj.getObjectByName('billboard');
-      if (bb) bb.lookAt(this.camera.position);
-    });
+    for (let i = 0; i < this.stationBillboards.length; i++) {
+      this.stationBillboards[i].lookAt(this.camera.position);
+    }
 
     for (const sp of this.rooftopSpinners) {
       sp.rotation.z += delta * 1.1;
@@ -2579,6 +2651,7 @@ export class LoungeWorld {
         recordMissionCompleted(m.rewardCoins, m.rewardXp);
         soundEngine.playWin();
         this.onHintMessage?.(`🏆 ${m.title} Complete! +${m.rewardCoins} 🪙 +${m.rewardXp} XP`);
+        this.lastReportedMissionSec = -1;
         this.onMissionUpdate?.(null);
       } else if (this.activeMission.timeLeft <= 0) {
         this.activeMission = null;
@@ -2586,16 +2659,21 @@ export class LoungeWorld {
         this.onWaypointArrived?.();
         soundEngine.playThud(0.3, 95);
         this.onHintMessage?.(`⏱️ Mission Expired: ${m.title} — try again!`);
+        this.lastReportedMissionSec = -1;
         this.onMissionUpdate?.(null);
       } else {
-        this.onMissionUpdate?.({
-          id: m.id,
-          title: m.title,
-          dropoffLabel: m.dropoffLabel,
-          dropoffX: m.dropoffX,
-          dropoffZ: m.dropoffZ,
-          timeLeft: Math.ceil(this.activeMission.timeLeft),
-        });
+        const secLeft = Math.ceil(this.activeMission.timeLeft);
+        if (secLeft !== this.lastReportedMissionSec) {
+          this.lastReportedMissionSec = secLeft;
+          this.onMissionUpdate?.({
+            id: m.id,
+            title: m.title,
+            dropoffLabel: m.dropoffLabel,
+            dropoffX: m.dropoffX,
+            dropoffZ: m.dropoffZ,
+            timeLeft: secLeft,
+          });
+        }
       }
     }
 

@@ -80,6 +80,7 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
   const [progression, setProgression] = useState<ProgressionState>(() => getProgression());
   const [isProgressOpen, setIsProgressOpen] = useState(false);
   const [activeMission, setActiveMission] = useState<{ id: string; title: string; dropoffLabel: string; dropoffX: number; dropoffZ: number; timeLeft: number } | null>(null);
+  const [qualityMode, setQualityMode] = useState<'auto' | 'smooth' | 'high'>('auto');
   const [isWorldLoading, setIsWorldLoading] = useState(true);
 
   const cityOnline = useOnlineRoom({
@@ -178,52 +179,121 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     mcpBridge.setWorld(world);
     setStations([...world.stations]);
 
+    let prevPosX = NaN;
+    let prevPosZ = NaN;
+    let prevYaw = NaN;
+    let prevSpeed = NaN;
+    let prevAutodrive = false;
+    let prevNitro = -1;
+    let prevHealth = -1;
+    let prevBoost = -1;
+    let prevCarId = '';
+    let prevPaint: number | null = null;
+    let prevGoalLabel: string | null = null;
+    let prevDrifting = false;
+    let prevDriftPts = -1;
+    let prevFriendDist: number | null = null;
+    let hudTick = 0;
+
     const interval = setInterval(() => {
       if (worldRef.current) {
         const w = worldRef.current;
         const pos = w.isDriving
           ? w.playerCar.group.position
           : w.playerPosition;
-        setPlayerPos({ x: pos.x, z: pos.z });
-        setPlayerYaw(w.getMapYaw());
-        setSpeed(w.isDriving ? w.playerCar.speed : 0);
-        setIsAutodrive(w.isAutodrive);
-
-        if (w.trafficManager) {
-          setTrafficPositions(
-            w.trafficManager.vehicles
-              .filter((v) => !v.isDespawned)
-              .map((v) => ({ x: v.group.position.x, z: v.group.position.z }))
-          );
+        const px = Math.round(pos.x * 10) / 10;
+        const pz = Math.round(pos.z * 10) / 10;
+        if (px !== prevPosX || pz !== prevPosZ) {
+          prevPosX = px;
+          prevPosZ = pz;
+          setPlayerPos({ x: pos.x, z: pos.z });
         }
-        setParkedCarPositions(
-          w.cars
-            .filter((c) => !(w.isDriving && c.car === w.playerCar))
-            .map((c) => ({ x: c.car.group.position.x, z: c.car.group.position.z, label: c.spec.name }))
-        );
+        const yaw = Math.round(w.getMapYaw() * 100) / 100;
+        if (yaw !== prevYaw) {
+          prevYaw = yaw;
+          setPlayerYaw(yaw);
+        }
+        const spd = w.isDriving ? Math.round(w.playerCar.speed * 10) / 10 : 0;
+        if (spd !== prevSpeed) {
+          prevSpeed = spd;
+          setSpeed(spd);
+        }
+        if (w.isAutodrive !== prevAutodrive) {
+          prevAutodrive = w.isAutodrive;
+          setIsAutodrive(w.isAutodrive);
+        }
+
+        hudTick++;
+        if (hudTick % 2 === 0) {
+          if (w.trafficManager) {
+            setTrafficPositions(
+              w.trafficManager.vehicles
+                .filter((v) => !v.isDespawned)
+                .map((v) => ({ x: v.group.position.x, z: v.group.position.z }))
+            );
+          }
+          setParkedCarPositions(
+            w.cars
+              .filter((c) => !(w.isDriving && c.car === w.playerCar))
+              .map((c) => ({ x: c.car.group.position.x, z: c.car.group.position.z, label: c.spec.name }))
+          );
+          if (w.rivalManager) {
+            setRivals(w.rivalManager.getAllSnapshots());
+            setSpectatingRivalId(w.rivalManager.spectatedRivalId);
+            setActiveRace(w.rivalManager.getRaceSnapshot(pos));
+            setNearbySparRival(!w.isDriving ? w.rivalManager.hasNearbySparRival(pos) : null);
+          }
+        }
 
         if (w.vehiclePhysics) {
-          setDriftInfo({
-            isDrifting: w.vehiclePhysics.isDrifting,
-            points: w.vehiclePhysics.driftPoints,
-            multiplier: w.vehiclePhysics.driftComboMultiplier,
-          });
-          setNitroFuel(Math.round(w.vehiclePhysics.nitroFuel));
+          const dr = w.vehiclePhysics.isDrifting;
+          const pts = w.vehiclePhysics.driftPoints;
+          if (dr !== prevDrifting || pts !== prevDriftPts) {
+            prevDrifting = dr;
+            prevDriftPts = pts;
+            setDriftInfo({
+              isDrifting: dr,
+              points: pts,
+              multiplier: w.vehiclePhysics.driftComboMultiplier,
+            });
+          }
+          const nf = Math.round(w.vehiclePhysics.nitroFuel);
+          if (nf !== prevNitro) {
+            prevNitro = nf;
+            setNitroFuel(nf);
+          }
         }
-        setPlayerHealth(Math.round(w.playerHealth));
-        setStaminaBoostSec(Math.ceil(w.staminaBoostTimer));
-        setActiveCarId(w.activeSpec?.id || 'roadster-gt');
-        setActivePaintHex(w.playerCar?.currentAccentTint ?? null);
-        setAutodriveGoalLabel(w.autodriveTargetLabel);
-        if (w.rivalManager) {
-          setRivals(w.rivalManager.getAllSnapshots());
-          setSpectatingRivalId(w.rivalManager.spectatedRivalId);
-          setActiveRace(w.rivalManager.getRaceSnapshot(pos));
-          setNearbySparRival(!w.isDriving ? w.rivalManager.hasNearbySparRival(pos) : null);
+        const hp = Math.round(w.playerHealth);
+        if (hp !== prevHealth) {
+          prevHealth = hp;
+          setPlayerHealth(hp);
         }
-        setFriendDistM(w.getRemoteFriendDistance());
+        const sb = Math.ceil(w.staminaBoostTimer);
+        if (sb !== prevBoost) {
+          prevBoost = sb;
+          setStaminaBoostSec(sb);
+        }
+        const cid = w.activeSpec?.id || 'roadster-gt';
+        if (cid !== prevCarId) {
+          prevCarId = cid;
+          setActiveCarId(cid);
+        }
+        const phex = w.playerCar?.currentAccentTint ?? null;
+        if (phex !== prevPaint) {
+          prevPaint = phex;
+          setActivePaintHex(phex);
+        }
+        if (w.autodriveTargetLabel !== prevGoalLabel) {
+          prevGoalLabel = w.autodriveTargetLabel;
+          setAutodriveGoalLabel(w.autodriveTargetLabel);
+        }
+        const fd = w.getRemoteFriendDistance();
+        if (fd !== prevFriendDist) {
+          prevFriendDist = fd;
+          setFriendDistM(fd);
+        }
       }
-    }, 66);
+    }, 125);
 
     const handleKeyDown = (e: KeyboardEvent) => {
       if (e.target instanceof HTMLInputElement || e.target instanceof HTMLTextAreaElement) {
@@ -531,6 +601,24 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
         >
           {isCarMuted ? <VolumeX className="w-4 h-4 text-rose-400" /> : <Volume2 className="w-4 h-4 text-emerald-400" />}
           <span>{isCarMuted ? 'Muted' : 'Sound'}</span>
+        </button>
+
+        <button
+          onClick={() => {
+            const next = qualityMode === 'auto' ? 'smooth' : qualityMode === 'smooth' ? 'high' : 'auto';
+            setQualityMode(next);
+            worldRef.current?.setQualityMode(next);
+          }}
+          className={`flex items-center gap-1.5 px-3 py-2 rounded-2xl backdrop-blur-md border text-xs font-bold shadow-xl transition-all active:scale-95 ${
+            qualityMode === 'smooth'
+              ? 'bg-emerald-500/20 text-emerald-300 border-emerald-400/40'
+              : qualityMode === 'high'
+                ? 'bg-purple-500/20 text-purple-300 border-purple-400/40'
+                : 'bg-slate-800/80 text-cyan-300 border-white/10 hover:bg-slate-800'
+          }`}
+          title="Switch 3D Graphics Quality (Auto / Smooth / High)"
+        >
+          <span>⚡ {qualityMode === 'auto' ? 'Auto' : qualityMode === 'smooth' ? 'Smooth' : 'High'}</span>
         </button>
 
         {rivals.length > 0 && (
