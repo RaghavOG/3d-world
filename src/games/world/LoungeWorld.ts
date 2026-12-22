@@ -1,4 +1,7 @@
 import * as THREE from 'three';
+import { PostFX } from './PostFX';
+import { RoomEnvironment } from 'three/examples/jsm/environments/RoomEnvironment.js';
+import { createNightCityEnvironment, surfaceUniforms } from './SurfaceMaterials';
 import { buildRingRoad, getRingLanes } from './RingRoad';
 import { buildHarborCanal } from './HarborCanal';
 import { buildWorldExtras, STUNT_RAMPS, SPEED_TRAPS } from './WorldExtras';
@@ -188,6 +191,10 @@ export class LoungeWorld {
   private lastReportedNight: boolean | null = null;
   private lastReportedMissionSec = -1;
   public qualityMode: 'auto' | 'smooth' | 'high' = 'auto';
+  private postfx: PostFX | null = null;
+  private dayEnvMap: THREE.Texture | null = null;
+  private nightEnvMap: THREE.Texture | null = null;
+  private wetTarget = 0;
   private perfAccum = 0;
   private perfFrames = 0;
   private autoPerfTier = 0; // 0 = balanced, 1 = low-res, 2 = shadows-off
@@ -343,6 +350,18 @@ export class LoungeWorld {
     this.renderer.shadowMap.type = THREE.PCFShadowMap;
     this.renderer.toneMapping = THREE.ACESFilmicToneMapping;
     this.renderer.toneMappingExposure = 1.05;
+    // Image-based lighting: a pre-filtered environment map gives metal/glossy materials
+    // (car paint, glass, chrome) something to reflect. Without it, metalness 0.8 paint
+    // rendered near-black and flat. Generated once on the GPU, no texture download.
+    const pmrem = new THREE.PMREMGenerator(this.renderer);
+    const envTex = pmrem.fromScene(new RoomEnvironment(), 0.04).texture;
+    this.dayEnvMap = envTex;
+    // Night: dark sky ringed by sodium lamps / neon, so wet roads & paint reflect city light
+    this.nightEnvMap = pmrem.fromScene(createNightCityEnvironment(), 0.02).texture;
+    this.scene.environment = envTex;
+    this.scene.environmentIntensity = 0.7;
+    pmrem.dispose();
+    this.postfx = new PostFX(this.renderer, this.scene, this.camera);
 
     container.innerHTML = '';
     container.appendChild(this.renderer.domElement);
@@ -584,13 +603,22 @@ export class LoungeWorld {
       this.renderer.shadowMap.enabled = true;
       this.sunLight.castShadow = true;
       this.chunkManager.activeRadius = 2;
+      this.postfx?.setEnabled(true);
+      this.renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+      this.sunLight.shadow.mapSize.set(2048, 2048);
+      this.sunLight.shadow.map?.dispose();
+      (this.sunLight.shadow as { map: THREE.WebGLRenderTarget | null }).map = null; // re-allocated at the new size
+      this.onResize();
+      this.applyDayNightLighting();
     } else if (mode === 'smooth') {
+      this.disableCinematic();
       this.autoPerfTier = 2;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, 1.0));
       this.renderer.shadowMap.enabled = false;
       this.sunLight.castShadow = false;
       this.chunkManager.activeRadius = 1;
     } else {
+      this.disableCinematic();
       this.autoPerfTier = 0;
       const maxDpr = window.innerWidth < 900 ? 1.0 : 1.25;
       this.renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, maxDpr));
@@ -598,6 +626,17 @@ export class LoungeWorld {
       this.sunLight.castShadow = true;
       this.chunkManager.activeRadius = 2;
     }
+  }
+
+  private disableCinematic() {
+    const fx = this.postfx;
+    if (!fx || !fx.enabled) return;
+    fx.setEnabled(false);
+    if (!this.renderer) return;
+    this.renderer.shadowMap.type = THREE.PCFShadowMap;
+    this.sunLight.shadow.mapSize.set(1024, 1024);
+    this.sunLight.shadow.map?.dispose();
+    (this.sunLight.shadow as { map: THREE.WebGLRenderTarget | null }).map = null;
   }
 
   private updateDayNightCycle(delta: number) {
@@ -627,8 +666,14 @@ export class LoungeWorld {
     const isNight = this.timeOfDay < 5.5 || this.timeOfDay > 19.3;
     const isSunset = this.timeOfDay >= 17.2 && this.timeOfDay <= 19.3;
     const isSunrise = this.timeOfDay >= 5.2 && this.timeOfDay <= 6.8;
+    this.postfx?.updateSun(new THREE.Vector3(sunX, sunY, -25), isNight);
+
+    this.wetTarget = isNight ? 1 : 0;
+    const env = isNight ? this.nightEnvMap : this.dayEnvMap;
+    if (env && this.scene.environment !== env) this.scene.environment = env;
 
     if (isNight) {
+      this.scene.environmentIntensity = 0.9;
       this._bgColor.setHex(0x1e293b);
       if (this.scene.fog) {
         this.scene.fog.color.set(0x1e293b);
@@ -650,6 +695,7 @@ export class LoungeWorld {
       if (this.playerCar.leftHeadlightSpot) this.playerCar.leftHeadlightSpot.intensity = 16;
       if (this.playerCar.rightHeadlightSpot) this.playerCar.rightHeadlightSpot.intensity = 16;
     } else if (isSunset || isSunrise) {
+      this.scene.environmentIntensity = 0.45;
       this._bgColor.setHex(0xf97316);
       if (this.scene.fog) {
         this.scene.fog.color.set(0xc2410c);
@@ -668,6 +714,7 @@ export class LoungeWorld {
       this.sunLight.intensity = 1.6;
       this.starField.visible = false;
     } else {
+      this.scene.environmentIntensity = 0.7;
       this._bgColor.setHex(0x38bdf8);
       if (this.scene.fog) {
         this.scene.fog.color.set(0x7dd3fc);
@@ -2155,6 +2202,7 @@ export class LoungeWorld {
     }
     this.camera.updateProjectionMatrix();
     this.renderer.setSize(width, height);
+    this.postfx?.setSize(width, height);
   };
 
   public teleportTo(stationId: GameId) {
@@ -2479,6 +2527,9 @@ export class LoungeWorld {
     this.animFrameId = requestAnimationFrame(this.animate);
     const rawDelta = this.clock.getDelta();
     const delta = Math.min(rawDelta, 0.05);
+    // Roads dry off / soak up gradually (~3 s) when day turns to night
+    const wet = surfaceUniforms.uWet;
+    wet.value += (this.wetTarget - wet.value) * Math.min(1, delta * 1.2);
 
     // Auto-adaptive performance scaler when running in 'auto' quality mode
     if (this.qualityMode === 'auto' && this.renderer) {
@@ -2733,7 +2784,8 @@ export class LoungeWorld {
     }
 
     if (this.renderer) {
-      this.renderer.render(this.scene, this.camera);
+      if (this.postfx?.enabled) this.postfx.render();
+      else this.renderer.render(this.scene, this.camera);
       mcpBridge.onAfterRender(this.renderer.domElement);
     }
   };
@@ -3264,6 +3316,9 @@ export class LoungeWorld {
     CollisionSystem.getInstance().clearAll();
 
     if (this.renderer) {
+      this.postfx?.dispose();
+      this.dayEnvMap?.dispose();
+      this.nightEnvMap?.dispose();
       this.renderer.dispose();
       this.renderer.forceContextLoss();
       if (this.renderer.domElement.parentNode) {

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applySurface } from './SurfaceMaterials';
 import { isNearRing } from './RingRoad';
 import { isNearCityLandmark, isNearGameStation } from './CityLandmarks';
 import { isNearHarborCanal } from './HarborCanal';
@@ -36,26 +37,26 @@ export class CityGenerator {
     this.pillarGeo = new THREE.BoxGeometry(0.6, 1.4, 0.6);
     this.beaconGeo = new THREE.BoxGeometry(0.3, 0.3, 0.3);
 
-    this.lotPadMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.85,
-      metalness: 0.1,
-    });
+    this.lotPadMat = applySurface(
+      new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.85, metalness: 0.0 }),
+      'pavers',
+      1 / 4
+    );
     this.curbMat = new THREE.MeshStandardMaterial({
       color: 0x1e293b,
       roughness: 0.9,
       metalness: 0.1,
     });
-    this.wallMat = new THREE.MeshStandardMaterial({
-      color: 0x475569,
-      roughness: 0.85,
-      metalness: 0.15,
-    });
-    this.pillarMat = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.8,
-      metalness: 0.2,
-    });
+    this.wallMat = applySurface(
+      new THREE.MeshStandardMaterial({ color: 0x9aa0a6, roughness: 0.9, metalness: 0.0 }),
+      'wall',
+      1 / 2.5
+    );
+    this.pillarMat = applySurface(
+      new THREE.MeshStandardMaterial({ color: 0x6b7280, roughness: 0.85, metalness: 0.0 }),
+      'wall',
+      1 / 2.5
+    );
     this.beaconMat = new THREE.MeshBasicMaterial({
       color: 0xfbbf24,
     });

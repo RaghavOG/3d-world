@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { applySurface } from './SurfaceMaterials';
 import { GLTFLoader } from 'three/examples/jsm/loaders/GLTFLoader.js';
 import { OBJLoader } from 'three/examples/jsm/loaders/OBJLoader.js';
 
@@ -83,6 +84,12 @@ export class AssetLoader {
                 const mat = mesh.material as THREE.MeshStandardMaterial;
                 mat.roughness = Math.max(0.3, mat.roughness ?? 0.5);
                 mat.metalness = Math.min(0.7, mat.metalness ?? 0.2);
+                // Concrete grain, ground grime and rain streaks on building facades.
+                // Materials are shared by every clone, so this patches each once.
+                if (key.startsWith('building') && mat.isMeshStandardMaterial && !mat.userData.surface) {
+                  mat.userData.surface = true;
+                  applySurface(mat, 'wall', 1 / 3);
+                }
               }
             }
           });

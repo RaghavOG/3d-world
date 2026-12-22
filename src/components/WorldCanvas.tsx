@@ -176,6 +176,8 @@ export const WorldCanvas: React.FC<WorldCanvasProps> = ({
     world.init(containerRef.current);
     world.setPlayerName(playerName);
     worldRef.current = world;
+    // Debug handle for profiling from DevTools: window.__irayaWorld.renderer.info
+    (window as unknown as { __irayaWorld?: LoungeWorld }).__irayaWorld = world;
     mcpBridge.setWorld(world);
     setStations([...world.stations]);
 

@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAsphaltMaterial, createSidewalkMaterial } from './SurfaceMaterials';
 
 export interface RoadLane {
   id: string;
@@ -43,17 +44,8 @@ export class RoadGenerator {
   private sidewalkMaterial: THREE.MeshStandardMaterial;
 
   constructor() {
-    this.roadMaterial = new THREE.MeshStandardMaterial({
-      color: 0x111827,
-      roughness: 0.75,
-      metalness: 0.15,
-    });
-
-    this.sidewalkMaterial = new THREE.MeshStandardMaterial({
-      color: 0x334155,
-      roughness: 0.65,
-      metalness: 0.2,
-    });
+    this.roadMaterial = createAsphaltMaterial();
+    this.sidewalkMaterial = createSidewalkMaterial();
 
     this.stripeYellowMat = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
     this.stripeWhiteMat = new THREE.MeshBasicMaterial({ color: 0xffffff });

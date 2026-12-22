@@ -1,4 +1,5 @@
 import * as THREE from 'three';
+import { createAsphaltMaterial, createSidewalkMaterial } from './SurfaceMaterials';
 import type { WorldRoadLane } from './traffic/TrafficVehicle';
 
 /**
@@ -31,8 +32,8 @@ export function buildRingRoad(): THREE.Group {
     m.receiveShadow = true;
     g.add(m);
   };
-  const sidewalkMat = new THREE.MeshStandardMaterial({ color: 0x334155, roughness: 0.65 });
-  const asphaltMat = new THREE.MeshStandardMaterial({ color: 0x111827, roughness: 0.75, metalness: 0.15 });
+  const sidewalkMat = createSidewalkMaterial();
+  const asphaltMat = createAsphaltMaterial();
   const yellow = new THREE.MeshBasicMaterial({ color: 0xfacc15 });
   const white = new THREE.MeshBasicMaterial({ color: 0xe2e8f0 });
   const cyanNeon = new THREE.MeshBasicMaterial({ color: 0x00f0ff });
