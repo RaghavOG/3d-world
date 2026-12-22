@@ -12,7 +12,7 @@ import { mergeGeometries } from 'three/examples/jsm/utils/BufferGeometryUtils.js
 function mergeStaticMeshes(root: THREE.Group) {
   root.updateMatrixWorld(true);
   const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
-  const buckets = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; meshes: THREE.Mesh[]; receive: boolean }>();
+  const buckets = new Map<THREE.Material, { geos: THREE.BufferGeometry[]; meshes: THREE.Mesh[]; receive: boolean; cast: boolean }>();
   root.traverse((o) => {
     const m = o as THREE.Mesh;
     // direct children only: nested groups (traffic lights) swap materials at runtime
@@ -20,7 +20,7 @@ function mergeStaticMeshes(root: THREE.Group) {
     const g = m.geometry;
     if (!g.index && !g.attributes.position) return;
     const key = m.material as THREE.Material;
-    if (!buckets.has(key)) buckets.set(key, { geos: [], meshes: [], receive: false });
+    if (!buckets.has(key)) buckets.set(key, { geos: [], meshes: [], receive: false, cast: false });
     const b = buckets.get(key)!;
     const baked = (g.index ? g.toNonIndexed() : g.clone());
     baked.applyMatrix4(new THREE.Matrix4().multiplyMatrices(inv, m.matrixWorld));
@@ -30,6 +30,7 @@ function mergeStaticMeshes(root: THREE.Group) {
     b.geos.push(baked);
     b.meshes.push(m);
     b.receive = b.receive || m.receiveShadow;
+    b.cast = b.cast || m.castShadow;
   });
   for (const [mat, b] of buckets) {
     if (b.meshes.length < 2) { b.geos.forEach((g) => g.dispose()); continue; }
@@ -39,6 +40,7 @@ function mergeStaticMeshes(root: THREE.Group) {
     for (const m of b.meshes) { m.parent?.remove(m); m.geometry.dispose(); }
     const mesh = new THREE.Mesh(merged, mat);
     mesh.receiveShadow = b.receive;
+    mesh.castShadow = b.cast;
     mesh.userData.ownedGeometry = true;
     root.add(mesh);
   }
@@ -260,6 +262,11 @@ export class ChunkManager {
       centerZ,
       seed
     );
+    // Collapse each building lot / prop group (curbs, walls, pillars, benches: mostly boxes)
+    // into one mesh per material. Profiling showed ~70% of all draw calls were these boxes.
+    for (const child of group.children) {
+      if (child !== roadData.group && (child as THREE.Group).isGroup) mergeStaticMeshes(child as THREE.Group);
+    }
     // Props that landed on the Grand Ring Boulevard or inside Civic/Game Landmarks are dropped
     for (const child of [...group.children]) {
       if (child === baseGround || child === roadData.group) continue;

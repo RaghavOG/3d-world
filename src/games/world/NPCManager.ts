@@ -866,6 +866,15 @@ export class NPCManager {
 
     for (const npc of this.npcs) {
       const dist = playerPos.distanceTo(npc.position);
+      // Distance culling: each NPC is ~30 box meshes, so 20 far-away NPCs were ~600 draw calls.
+      const visible = dist < 75;
+      if (npc.avatar.group.visible !== visible) npc.avatar.group.visible = visible;
+      // Only nearby NPCs cast shadows (each caster is drawn again in the shadow pass)
+      const casts = dist < 28;
+      if (npc.avatar.group.userData.castsShadow !== casts) {
+        npc.avatar.group.userData.castsShadow = casts;
+        npc.avatar.group.traverse((o) => { if ((o as THREE.Mesh).isMesh) o.castShadow = casts; });
+      }
       if (dist < 75) {
         if (npc.nameplate) {
           npc.nameplate.lookAt(cameraPos);
